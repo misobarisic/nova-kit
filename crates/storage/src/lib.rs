@@ -188,7 +188,10 @@ pub fn try_allocate_local_sequence(name: &str, initial: u64) -> Result<u64, Erro
 fn allocate_local_sequence(db: &Database, name: &str, initial: u64) -> Result<u64, Error> {
     // Read and increment under redb's exclusive writer, not a separate read
     // snapshot: concurrent engine startups must never share a boot epoch.
-    let txn = db.begin_write().map_err(transaction)?;
+    let mut txn = db.begin_write().map_err(transaction)?;
+    // Quick repair stores the allocator state with each commit, so the next
+    // open skips redb's full-file repair (the database is never closed cleanly).
+    txn.set_quick_repair(true);
     let next = {
         let mut table = txn.open_table(LOCAL_SEQUENCES).map_err(transaction)?;
         let previous = table.get(name).map_err(transaction)?.map(|v| v.value());
@@ -288,7 +291,8 @@ fn write_to(
             Ok((key, value, encoded))
         })
         .collect::<Result<Vec<_>, Error>>()?;
-    let txn = db.begin_write().map_err(transaction)?;
+    let mut txn = db.begin_write().map_err(transaction)?;
+    txn.set_quick_repair(true);
     let mut changed = false;
     {
         let mut table = txn.open_table(KV).map_err(transaction)?;
