@@ -72,7 +72,9 @@ export component MenuSheet inherits Rectangle {
     private property <bool> revealed: false;
     private property <bool> motion_enabled: Anim.enabled && Anim.transitions;
     private property <float> reveal_progress: root.revealed ? 1 : 0;
-    animate reveal_progress { duration: Anim.transition_slide; easing: ease-out; }
+    // Closing is quicker than opening (60%): a dismissal should get out of
+    // the way, while the arrival stays readable.
+    animate reveal_progress { duration: root.revealed ? Anim.transition_slide : Anim.transition_slide * 0.6; easing: ease-out; }
 
     function update_open() {
         enter_t.stop();
@@ -116,7 +118,7 @@ export component MenuSheet inherits Rectangle {
         triggered => { self.stop(); root.revealed = root.open; }
     }
     exit_t := Timer {
-        interval: Anim.transition_slide;
+        interval: Anim.transition_slide * 0.6;
         running: false;
         triggered => { self.stop(); root.retained = false; }
     }
@@ -172,7 +174,7 @@ export component MenuSheet inherits Rectangle {
         background: Theme.current.scrim_shadow;
         // An anchored menu is a plain popup: no dimming behind it.
         opacity: root.anchored ? 0.0 : root.revealed ? 1.0 : 0.0;
-        animate opacity { duration: Anim.transition_fade; easing: ease-out; }
+        animate opacity { duration: root.revealed ? Anim.transition_fade : Anim.transition_fade * 0.6; easing: ease-out; }
     }
 
     back_touch := TouchArea {
