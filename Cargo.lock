@@ -3526,6 +3526,7 @@ dependencies = [
 name = "nova-ui-base"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "slint-build",
  "tempfile",
 ]
