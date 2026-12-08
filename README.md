@@ -12,7 +12,7 @@ consumer integration contracts.
 | `nova-storage` | redb JSON storage, atomic batches, collections, compressed metadata and durable sequences; `fs` (atomic writes, private directories, free space) and the optional `zip` bounded archive reader |
 | `addons` | Stremio addon URL builders, protocol types and response parsing, with an optional blocking HTTP client |
 | `nova-download` | Existing download jobs, HTTP resume, finite HLS bundles, cancellation, filesystem capacity and offline budgeting |
-| `nova-ui-base` | Slint source components, theme/animation tokens and associated assets |
+| `nova-ui-base` | Slint source components, the Cinema theme (palette, design tokens, accent and card/button style presets) and associated assets |
 | `nova-cache` | Nova's processed image variants, decoded LRU, atomic encoded-page cache, batched usage index and incremental grouped eviction |
 | `nova-image` | Shared bounded AVIF/JPEG XL still codecs and incremental JPEG XL previews, shared by Nova and Reader |
 | `nova-net` | Public-address filter, the Android bundled-root TLS configuration, the HTTPS-only redirect policy and capped body reads |
@@ -46,6 +46,25 @@ so hosts re-export it instead of redeclaring it).
 Nova supplies those through its existing compiled shared library, preserving
 native global identity, page factories and app-owned translation catalogs.
 Other apps can provide a compatible source or compiled host contract.
+
+### Cinema look
+
+`Theme.standard` is the Cinema palette both apps use: warm charcoal surfaces
+(hue ~30°, low chroma) with the violet accent and a white focus ring; contrast
+notes sit in `slint/theme.slint`. The default scrims (`assets/*-scrim.svg`) fade
+to the same canvas. `slint/cinema.slint` holds the `Cinema` design tokens (type
+scale, 4px spacing, gutters, the 76px rail, shape, focus, hairlines, status
+pills), exported through `host-globals.slint` so hosts compile one instance.
+Nova layers its TV sizes on top in its own `NovaTheme`.
+
+`nova_ui_base::cinema` is the Rust half: the surface ramp, the eight accent
+presets (`ACCENTS`, persisted by index, violet first), the `CardStyle`
+(Rounded 12 / Soft 6 / Square 0) and `ButtonStyle` (Pill / Rounded 8 /
+Square 2) presets with the Compact `card_gap`, and the `cinema_apply_accent!`,
+`cinema_apply_background_tint!` and `cinema_apply_true_black!` macros that
+derive the other looks from `Theme.standard` on the host's generated
+`ThemePalette`. The optional `serde` feature serializes the presets in
+snake_case, as the apps persist them.
 
 Use `nova_ui_base::SLINT_SOURCE_DIR` with Slint's standard
 `CompilerConfiguration::with_library_paths` to map `NovaUiBase` to the source
