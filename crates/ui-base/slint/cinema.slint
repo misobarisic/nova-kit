@@ -1,0 +1,84 @@
+// Cinema design tokens beyond the palette: type, spacing, shape, focus and
+// status colours, shared by Nova and Nova Reader so both apps keep one
+// language. Values are for phone and desktop; Nova layers its TV sizes on top
+// (its `NovaTheme`), because `InterfaceStyle` belongs to each host and this
+// file must not import host globals.
+import { Theme } from "theme.slint";
+
+export global Cinema {
+    // Type: Roboto, 12px floor (badges/labels 600-700), 13px for metadata,
+    // a 1.2 scale above the body size.
+    out property <length> fs-caption: 12px;
+    out property <length> fs-meta: 13px;
+    out property <length> fs-body: 14px;
+    out property <length> fs-title: 17px;
+    out property <length> fs-section: 20px;
+    out property <length> fs-page: 24px;
+    out property <length> fs-display-s: 29px;
+    out property <length> fs-display: 35px;
+    out property <length> fs-hero: 56px;
+    out property <int> title-weight: 800;
+    out property <int> label-weight: 700;
+
+    // Spacing on a 4px grid. Gutters: phone 16, desktop 48 after the rail.
+    out property <length> sp-1: 4px;
+    out property <length> sp-2: 8px;
+    out property <length> sp-3: 12px;
+    out property <length> sp-4: 16px;
+    out property <length> sp-5: 24px;
+    out property <length> sp-6: 32px;
+    out property <length> sp-8: 48px;
+    out property <length> gutter-phone: 16px;
+    out property <length> gutter-desktop: 48px;
+    out property <length> row-gap: 32px;
+    out property <length> touch: 48px;
+    // The labelled desktop navigation rail and the phone bottom bar.
+    out property <length> rail-width: 76px;
+    out property <length> bottom-bar-height: 64px;
+
+    // Shape. Cards and buttons follow the user's presets through
+    // `Theme.card_corner_radius` / `Theme.button_corner_radius`.
+    out property <length> r-xs: 6px;
+    out property <length> r-sm: 8px;
+    out property <length> r-md: 12px;
+    out property <length> r-lg: 16px;
+    out property <length> r-xl: 24px;
+
+    // Buttons: primary = solid accent fill, one per view.
+    out property <length> button-height: 48px;
+    out property <length> button-height-dense: 44px;
+    out property <length> chip-height: 40px;
+
+    // Focus: white ring outside a canvas-coloured gap.
+    out property <length> focus-width: 2px;
+    out property <length> focus-gap: 2px;
+
+    // State washes: hover = +6% white, pressed = +10% black and scale .98.
+    out property <color> hover-wash: #ffffff0f;
+    out property <color> press-wash: #0000001a;
+    out property <float> press-scale: 0.98;
+
+    // Text and hairlines beyond the palette. True black needs stronger lines
+    // because the surfaces no longer separate on their own.
+    out property <color> text-meta: #b8afa4;
+    out property <color> line: Theme.true_black ? #ffffff24 : #ffffff12;
+    out property <color> line-strong: Theme.true_black ? #ffffff40 : #ffffff2e;
+
+    // Library status pills: fill + ink, always shown with the label.
+    out property <color> st-active: #2e7a3d;
+    out property <color> st-active-ink: #ffffff;
+    out property <color> st-completed: #2d4277;
+    out property <color> st-completed-ink: #ffffff;
+    out property <color> st-plan: #5f5a55;
+    out property <color> st-plan-ink: #ffffff;
+    // On Hold is a slate teal, apart from the amber accent and the warm reds.
+    out property <color> st-hold: #2f6f73;
+    out property <color> st-hold-ink: #ffffff;
+    out property <color> st-dropped: #842e2f;
+    out property <color> st-dropped-ink: #ffffff;
+
+    // Semantic states, readable on every surface.
+    out property <color> ok: #5fd48a;
+    out property <color> warn: #f5b544;
+    out property <color> danger: #ff7b72;
+}
