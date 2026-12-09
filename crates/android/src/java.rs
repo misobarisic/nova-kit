@@ -20,6 +20,8 @@ pub struct Names<'a> {
 }
 
 const BACKGROUND_SERVICE: &str = include_str!("../templates/BackgroundService.java.in");
+const UPDATE_INSTALLER: &str = include_str!("../templates/UpdateInstaller.java.in");
+const UPDATE_PROVIDER: &str = include_str!("../templates/UpdateProvider.java.in");
 
 impl Names<'_> {
     /// File name of the rendered download service.
@@ -30,6 +32,29 @@ impl Names<'_> {
     /// Source of the foreground service that keeps downloads alive.
     pub fn background_service(&self) -> String {
         render(BACKGROUND_SERVICE, self)
+    }
+
+    /// File name of the in-app updater's static bridge.
+    pub fn update_installer_file(&self) -> String {
+        format!("{}UpdateInstaller.java", self.prefix)
+    }
+
+    /// Source of `{prefix}UpdateInstaller`: ABIs, the install permission and
+    /// the system installer intent (nova-update's `android` module calls it).
+    pub fn update_installer(&self) -> String {
+        render(UPDATE_INSTALLER, self)
+    }
+
+    /// File name of the provider that serves the downloaded APK.
+    pub fn update_provider_file(&self) -> String {
+        format!("{}UpdateProvider.java", self.prefix)
+    }
+
+    /// Source of `{prefix}UpdateProvider`: a read-only provider over
+    /// `cache/updates` under the `<package>.updates` authority. The manifest
+    /// declares it (not exported, `grant_uri_permissions`).
+    pub fn update_provider(&self) -> String {
+        render(UPDATE_PROVIDER, self)
     }
 }
 
@@ -83,6 +108,24 @@ mod tests {
             NAMES.background_service_file(),
             "ExampleBackgroundService.java"
         );
+    }
+
+    #[test]
+    fn the_updater_classes_render_per_application() {
+        assert!(has_placeholder(UPDATE_INSTALLER));
+        assert!(has_placeholder(UPDATE_PROVIDER));
+        let installer = NAMES.update_installer();
+        let provider = NAMES.update_provider();
+        assert!(!has_placeholder(&installer));
+        assert!(!has_placeholder(&provider));
+        assert!(installer.starts_with("package dev.example.app;\n"));
+        assert!(installer.contains("public final class ExampleUpdateInstaller {"));
+        assert!(installer.contains("ExampleUpdateProvider.directory(context)"));
+        assert!(
+            provider.contains("public final class ExampleUpdateProvider extends ContentProvider")
+        );
+        assert_eq!(NAMES.update_installer_file(), "ExampleUpdateInstaller.java");
+        assert_eq!(NAMES.update_provider_file(), "ExampleUpdateProvider.java");
     }
 
     #[test]

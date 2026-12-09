@@ -17,6 +17,7 @@ consumer integration contracts.
 | `nova-image` | Shared bounded AVIF/JPEG XL still codecs and incremental JPEG XL previews, shared by Nova and Reader |
 | `nova-net` | Public-address filter, the Android bundled-root TLS configuration, the HTTPS-only redirect policy and capped body reads |
 | `nova-backup` | The portable backup ZIP/JSON container: manifest, limits, checksums and strict decoding behind an application `Schema` |
+| `nova-update` | The in-app updater: GitHub release checks, the per-device file choice, SHA-256-verified downloads, the Android installer handoff, the Windows portable-zip swap and the AppImage replace, behind an application `Host` |
 | `nova-android` | Android JNI glue: the retained Application context, class lookup, headless bootstrap, exception clearing, the download foreground service state machine and its rendered Java source, and the pending-request slot |
 
 Storage was extracted from Nova commit
@@ -217,7 +218,8 @@ platform side is a `Driver`; `context::JniDriver` calls a Java class with static
 scan request whose answer arrives on a foreign thread.
 
 `java::Names` renders the download service's Java source from one template
-(package, class prefix, channel ID and wake-lock tag). cargo-apk2 compiles
+(package, class prefix, channel ID and wake-lock tag), and the in-app updater's
+`{Prefix}UpdateInstaller` and `{Prefix}UpdateProvider`. cargo-apk2 compiles
 `android/java` from a fixed directory, so each application keeps the rendered
 file and checks in a test that it equals the rendering.
 
@@ -225,6 +227,28 @@ Everything but `context` builds on every host and is tested there. The JNI
 code is exercised against a real JVM with a few stand-ins for the Android
 framework: `cargo test -p nova-android --features invocation --test jvm` (needs a
 JDK).
+
+## In-app updates
+
+`nova-update` is the whole updater both applications use. An application
+describes itself once in a `Product` (display name, GitHub repository, release
+file prefix such as `Nova` or `Nova-Reader`, its version, the AppImage temp
+prefix, the Windows executable and the files its bundle must hold, and the
+rendered Android installer class) and implements `flow::Host` for its window:
+stored state, foreground/busy, About's status, the notice and the dialog, the
+translated `flow::Text`s, opening a URL and quitting the event loop. It
+creates one `flow::Updater`, wires its callbacks (`check`, `set_automatic`,
+`release_requested`, `dialog_action`) and calls `tick` from a ~200 ms timer.
+
+The release rules (`release`, `assets`, `state`), the folder checks
+(`preflight`) and the Windows swap's file logic (`swap`) are plain Rust and run
+in host tests. The `net` feature adds the blocking requests and the controller;
+`jni` adds the Android calls, which go through the rendered installer class
+(the provider serves `cache/updates` under `<package>.updates`; the manifest
+needs `REQUEST_INSTALL_PACKAGES` and the provider entry). Windows applications
+call `swap::helper_main` first in `main`: the new executable runs as the swap
+helper. Linux applications call `appimage::wait_for_previous_instance` before
+opening their database. Each start removes leftovers of an earlier update.
 
 ## Development
 

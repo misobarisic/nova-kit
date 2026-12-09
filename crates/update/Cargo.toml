@@ -1,0 +1,45 @@
+[package]
+name = "nova-update"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+repository.workspace = true
+description = "In-app updater shared by the Nova applications: GitHub release checks, asset choice, verified downloads, the Android installer handoff, the Windows zip swap and the AppImage replace"
+
+# The release rules (`release`, `assets`, `state`), the folder checks and the
+# Windows swap's file logic are plain Rust and run in host tests. `flow` is the
+# whole check → dialog → download → handoff controller behind a `Host` trait,
+# so it needs no Slint: each application implements `Host` for its window.
+# `net` adds the blocking GitHub requests; `jni` the Android installer calls
+# (applications enable it for Android only).
+
+[features]
+default = []
+net = ["dep:reqwest", "dep:nova-net"]
+jni = ["dep:jni", "dep:nova-android", "nova-android/jni"]
+
+[dependencies]
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+# TLS comes from the application's own reqwest features (Android: the
+# preconfigured nova-net rustls client, below).
+reqwest = { version = "0.13.4", default-features = false, features = ["blocking"], optional = true }
+nova-net = { path = "../net", optional = true }
+jni = { version = "0.21", optional = true }
+nova-android = { path = "../android", optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+reqwest = { version = "0.13.4", default-features = false, features = ["blocking", "rustls"], optional = true }
+nova-net = { path = "../net", features = ["rustls"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Win32_Storage_FileSystem"] }
+zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+zip = { version = "2.4.2", default-features = false, features = ["deflate"] }

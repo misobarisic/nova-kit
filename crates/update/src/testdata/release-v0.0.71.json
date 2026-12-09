@@ -1,0 +1,159 @@
+{
+ "url": "https://api.github.com/repos/misobarisic/nova/releases/474344096",
+ "assets_url": "https://api.github.com/repos/misobarisic/nova/releases/474344096/assets",
+ "upload_url": "https://uploads.github.com/repos/misobarisic/nova/releases/474344096/assets{?name,label}",
+ "html_url": "https://github.com/misobarisic/nova/releases/tag/v0.0.71",
+ "id": 474344096,
+ "author": {
+  "login": "github-actions[bot]",
+  "id": 41898282
+ },
+ "node_id": "RE_kwDOUz4GR84cReqg",
+ "tag_name": "v0.0.71",
+ "target_commitish": "main",
+ "name": "Nova v0.0.71",
+ "draft": false,
+ "immutable": false,
+ "prerelease": false,
+ "created_at": "2026-12-08T20:32:54Z",
+ "updated_at": "2026-12-08T21:15:18Z",
+ "published_at": "2026-12-08T21:15:18Z",
+ "assets": [
+  {
+   "url": "https://api.github.com/repos/misobarisic/nova/releases/assets/852331868",
+   "id": 852331868,
+   "node_id": "RA_kwDOUz4GR84yzY1c",
+   "name": "Nova-Android-arm64-v8a-0.0.71.apk",
+   "label": "",
+   "uploader": {
+    "login": "github-actions[bot]",
+    "id": 41898282
+   },
+   "content_type": "application/vnd.android.package-archive",
+   "state": "uploaded",
+   "size": 180205056,
+   "digest": "sha256:b4a924710e5e1ded8c95b895306b372aa788bb7a66fc25b1ded6414f2a60c78f",
+   "download_count": 0,
+   "created_at": "2026-12-08T21:15:10Z",
+   "updated_at": "2026-12-08T21:15:16Z",
+   "browser_download_url": "https://github.com/misobarisic/nova/releases/download/v0.0.71/Nova-Android-arm64-v8a-0.0.71.apk"
+  },
+  {
+   "url": "https://api.github.com/repos/misobarisic/nova/releases/assets/852331873",
+   "id": 852331873,
+   "node_id": "RA_kwDOUz4GR84yzY1h",
+   "name": "Nova-Android-armeabi-v7a-0.0.71.apk",
+   "label": "",
+   "uploader": {
+    "login": "github-actions[bot]",
+    "id": 41898282
+   },
+   "content_type": "application/vnd.android.package-archive",
+   "state": "uploaded",
+   "size": 134374928,
+   "digest": "sha256:af31cfb6edc954d67c4af0fdd03f7f7141f8cd60a695ca73aab213b4a71b64dd",
+   "download_count": 0,
+   "created_at": "2026-12-08T21:15:10Z",
+   "updated_at": "2026-12-08T21:15:15Z",
+   "browser_download_url": "https://github.com/misobarisic/nova/releases/download/v0.0.71/Nova-Android-armeabi-v7a-0.0.71.apk"
+  },
+  {
+   "url": "https://api.github.com/repos/misobarisic/nova/releases/assets/852331871",
+   "id": 852331871,
+   "node_id": "RA_kwDOUz4GR84yzY1f",
+   "name": "Nova-Android-universal-0.0.71.apk",
+   "label": "",
+   "uploader": {
+    "login": "github-actions[bot]",
+    "id": 41898282
+   },
+   "content_type": "application/vnd.android.package-archive",
+   "state": "uploaded",
+   "size": 204962434,
+   "digest": "sha256:c458cac5b80903f8bacc02a96d1a169cafebb6ce4bb380b31ce62c63fc8cc39e",
+   "download_count": 0,
+   "created_at": "2026-12-08T21:15:10Z",
+   "updated_at": "2026-12-08T21:15:17Z",
+   "browser_download_url": "https://github.com/misobarisic/nova/releases/download/v0.0.71/Nova-Android-universal-0.0.71.apk"
+  },
+  {
+   "url": "https://api.github.com/repos/misobarisic/nova/releases/assets/852331869",
+   "id": 852331869,
+   "node_id": "RA_kwDOUz4GR84yzY1d",
+   "name": "Nova-Android-x86_64-0.0.71.apk",
+   "label": "",
+   "uploader": {
+    "login": "github-actions[bot]",
+    "id": 41898282
+   },
+   "content_type": "application/vnd.android.package-archive",
+   "state": "uploaded",
+   "size": 199980520,
+   "digest": "sha256:65030cf6744f60826406174b3220969e688c2c0a259ed4e6d755bfa59570f595",
+   "download_count": 0,
+   "created_at": "2026-12-08T21:15:10Z",
+   "updated_at": "2026-12-08T21:15:17Z",
+   "browser_download_url": "https://github.com/misobarisic/nova/releases/download/v0.0.71/Nova-Android-x86_64-0.0.71.apk"
+  },
+  {
+   "url": "https://api.github.com/repos/misobarisic/nova/releases/assets/852331866",
+   "id": 852331866,
+   "node_id": "RA_kwDOUz4GR84yzY1a",
+   "name": "Nova-Linux-x86_64-0.0.71.AppImage",
+   "label": "",
+   "uploader": {
+    "login": "github-actions[bot]",
+    "id": 41898282
+   },
+   "content_type": "application/octet-stream",
+   "state": "uploaded",
+   "size": 147331576,
+   "digest": "sha256:8032b4b6dace0ba7d2ed641f2654691bf67bbaefb46fad011deaf52ea66c1f12",
+   "download_count": 0,
+   "created_at": "2026-12-08T21:15:10Z",
+   "updated_at": "2026-12-08T21:15:15Z",
+   "browser_download_url": "https://github.com/misobarisic/nova/releases/download/v0.0.71/Nova-Linux-x86_64-0.0.71.AppImage"
+  },
+  {
+   "url": "https://api.github.com/repos/misobarisic/nova/releases/assets/852331874",
+   "id": 852331874,
+   "node_id": "RA_kwDOUz4GR84yzY1i",
+   "name": "Nova-Linux-x86_64-0.0.71.deb",
+   "label": "",
+   "uploader": {
+    "login": "github-actions[bot]",
+    "id": 41898282
+   },
+   "content_type": "application/x-debian-package",
+   "state": "uploaded",
+   "size": 50980532,
+   "digest": "sha256:86c1f87d2948ebb1988276d282523ad6e58a74225f90a4ce2a4518035bd94d3a",
+   "download_count": 0,
+   "created_at": "2026-12-08T21:15:10Z",
+   "updated_at": "2026-12-08T21:15:12Z",
+   "browser_download_url": "https://github.com/misobarisic/nova/releases/download/v0.0.71/Nova-Linux-x86_64-0.0.71.deb"
+  },
+  {
+   "url": "https://api.github.com/repos/misobarisic/nova/releases/assets/852331875",
+   "id": 852331875,
+   "node_id": "RA_kwDOUz4GR84yzY1j",
+   "name": "Nova-Windows-x86_64-0.0.71.zip",
+   "label": "",
+   "uploader": {
+    "login": "github-actions[bot]",
+    "id": 41898282
+   },
+   "content_type": "application/zip",
+   "state": "uploaded",
+   "size": 78388557,
+   "digest": "sha256:062ff9ab5d60762feff5f1a38de130b1d042e004e3c197b13c93c22e533da4a7",
+   "download_count": 0,
+   "created_at": "2026-12-08T21:15:10Z",
+   "updated_at": "2026-12-08T21:15:13Z",
+   "browser_download_url": "https://github.com/misobarisic/nova/releases/download/v0.0.71/Nova-Windows-x86_64-0.0.71.zip"
+  }
+ ],
+ "tarball_url": "https://api.github.com/repos/misobarisic/nova/tarball/v0.0.71",
+ "zipball_url": "https://api.github.com/repos/misobarisic/nova/zipball/v0.0.71",
+ "body": "**Full Changelog**: https://github.com/misobarisic/nova/compare/v0.0.70...v0.0.71"
+}
