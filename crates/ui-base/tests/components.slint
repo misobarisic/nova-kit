@@ -13,6 +13,7 @@ import { ScrollView } from "@NovaUiBase/scrollview.slint";
 import { SearchField } from "@NovaUiBase/searchfield.slint";
 import { PillButton, ToggleSwitch, AddonIconButton, AddonRowCard, MiniSlider, Segmented, SectionHeader, ValueBox, SettingsLink, SettingsCard, SettingsBackButton, SettingsHeader, SettingsInput } from "@NovaUiBase/settings-controls.slint";
 import { SliderTouchArea } from "@NovaUiBase/slider-touch.slint";
+import { TouchRail } from "@NovaUiBase/touch-rail.slint";
 import { NumericSetting, CacheDiskToggle, CacheDiskLimit, CacheCompressionToggle, CacheFormatControl, CacheQualityControl, CacheResolutionControl, CacheMemoryControl, CacheClearControl } from "@NovaUiBase/cache-settings-controls.slint";
 export component ComponentsSmoke inherits Window {
     VerticalLayout {
@@ -21,6 +22,7 @@ export component ComponentsSmoke inherits Window {
         Dropdown { model: ["One", "Two"]; }
         SearchField {}
         MiniSlider {}
+        TouchRail { height: 40px; touch-driven: true; Rectangle { width: 400px; height: 40px; } }
         LibraryFilterChip { label: "All"; }
         LibraryFilterChip { label: "Reading"; tonal: true; count: "8"; chip-height: 36px; }
         SettingsCard {}
