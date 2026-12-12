@@ -34,7 +34,8 @@ Sharing the crate does not require applications to share data directories.
 
 ## UI components
 
-The source package contains scrolling, icons, touch/slider input, focus markers,
+The source package contains scrolling, icons, touch/slider input, finger-following
+horizontal rails (`TouchRail`), focus markers,
 search fields, dropdowns, filter chips, menus and generic Settings controls.
 Component bodies and behavior are preserved; image paths now point to packaged
 assets. Lucide SVG attribution and license notices are retained beside the icons.

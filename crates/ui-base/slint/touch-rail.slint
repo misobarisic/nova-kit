@@ -1,0 +1,138 @@
+// A horizontal rail that follows the finger from its first pixels.
+//
+// Slint's Flickable waits for an 8px dead zone and a 100ms press hold, and
+// lets a vertical parent steal the gesture on small vertical drift. On touch
+// platforms this rail instead takes positions straight from its cards (and
+// the gap behind them): it locks to the horizontal axis after 4px of mostly
+// sideways travel, moves 1:1 with the finger, stops at the ends and flings
+// with a constant deceleration on release. There is no rubber band: Slint's
+// Flickable puts an out-of-bounds offset straight back, which would fight an
+// overscroll animation. Mouse drags and wheels on
+// desktop keep the native Flickable pan.
+export component TouchRail inherits Flickable {
+    // Touch platforms drive the pan from the cards.
+    in property <bool> touch-driven: false;
+    // Native panning (mouse, wheel) where it applies.
+    in property <bool> pan-enabled: true;
+    // Duration for programmatic moves (keyboard / D-pad reveals).
+    in property <duration> keyboard-duration: 0ms;
+    // The rail owns this gesture: the page should stop scrolling vertically.
+    callback axis-locked();
+    // The gesture ended (any axis).
+    callback drag-ended();
+    out property <bool> dragging: root.axis == 2;
+
+    interactive: root.pan-enabled && !root.touch-driven;
+
+    // 0 idle, 1 pressed (axis undecided), 2 horizontal (ours), 3 vertical.
+    private property <int> axis: 0;
+    private property <length> start-x;
+    private property <length> start-y;
+    private property <length> start-content;
+    private property <length> last-x;
+    private property <duration> last-t;
+    // Finger speed in px per ms, smoothed over the last moves.
+    private property <float> velocity: 0;
+    private property <duration> fling: 0ms;
+    private property <length> min-x: Math.min(0px, root.width - root.content-width);
+
+    animate content-x {
+        duration: root.fling > 0ms ? root.fling : root.keyboard-duration;
+        // Quadratic ease-out: a constant deceleration.
+        easing: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    }
+    fling-end := Timer {
+        interval: Math.max(16ms, root.fling + 32ms);
+        running: false;
+        triggered => { self.stop(); root.fling = 0ms; }
+    }
+
+    public function drag-down(x: length, y: length) {
+        if !root.touch-driven || !root.pan-enabled { return; }
+        // Catch a running fling where it is.
+        root.fling = 0ms;
+        fling-end.stop();
+        root.content-x = root.content-x;
+        root.axis = 1;
+        root.start-x = x;
+        root.start-y = y;
+        root.start-content = root.content-x;
+        root.last-x = x;
+        root.last-t = animation-tick();
+        root.velocity = 0;
+    }
+
+    // True while the rail owns the gesture (the card then skips its tap).
+    public function drag-move(x: length, y: length) -> bool {
+        if root.axis == 0 || root.axis == 3 { return false; }
+        let dx = x - root.start-x;
+        let dy = y - root.start-y;
+        if root.axis == 1 {
+            if Math.abs(dx) > 4px && Math.abs(dx) > Math.abs(dy) {
+                root.axis = 2;
+                root.axis-locked();
+            } else if Math.abs(dy) > 8px && Math.abs(dy) >= Math.abs(dx) {
+                root.axis = 3;
+                return false;
+            } else {
+                return false;
+            }
+        }
+        let raw = root.start-content + dx;
+        // Pinned at an end, the finger's way back starts from the edge.
+        if raw > 0px || raw < root.min-x {
+            root.start-content = Math.clamp(raw, root.min-x, 0px) - dx;
+        }
+        root.content-x = Math.clamp(raw, root.min-x, 0px);
+        root.flicked();
+        let t = animation-tick();
+        let dt = (t - root.last-t) / 1ms;
+        if dt > 0 {
+            let v = (x - root.last-x) / 1px / dt;
+            root.velocity = dt > 48 ? v : root.velocity * 0.35 + v * 0.65;
+            root.last-x = x;
+            root.last-t = t;
+        }
+        return true;
+    }
+
+    public function drag-up() {
+        if root.axis == 2 {
+            let cx = root.content-x;
+            // A finger that rested before lifting does not fling.
+            let rest = (animation-tick() - root.last-t) / 1ms;
+            let v = rest > 80 ? 0 : Math.clamp(root.velocity, -8, 8);
+            if Math.abs(v) > 0.08 {
+                // Constant deceleration of 0.0035 px/ms².
+                let ms = Math.abs(v) / 0.0035;
+                let distance = v * ms / 2;
+                let target = Math.clamp(cx + distance * 1px, root.min-x, 0px);
+                let part = Math.abs(distance) > 0 ? Math.abs((target - cx) / 1px) / Math.abs(distance) : 0;
+                // Stopping early at an end takes proportionally less time.
+                root.fling = Math.max(160, Math.min(1400, ms * Math.sqrt(Math.max(0.05, part)))) * 1ms;
+                root.content-x = target;
+            }
+            fling-end.stop();
+            fling-end.start();
+        }
+        if root.axis != 0 { root.drag-ended(); }
+        root.axis = 0;
+    }
+
+    // Gaps between and around the cards drive the rail too.
+    TouchArea {
+        x: 0px; y: 0px;
+        width: Math.max(root.content-width, root.width);
+        height: Math.max(root.content-height, root.height);
+        enabled: root.touch-driven && root.pan-enabled;
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.down {
+                root.drag-down(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            } else if ev.kind == PointerEventKind.move {
+                root.drag-move(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            } else if ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel {
+                root.drag-up();
+            }
+        }
+    }
+}
