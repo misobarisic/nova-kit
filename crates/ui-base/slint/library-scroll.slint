@@ -10,14 +10,47 @@ export component LibraryScroll inherits Rectangle {
     out property <length> visible-width: root.width;
     out property <length> visible-height: root.height;
     private property <length> last_reported_y;
+    // Momentum handed over by a parent gesture (see `fling`). Zero keeps
+    // every other assignment instant.
+    private property <duration> fling-ms: 0ms;
+    fling-end := Timer {
+        interval: Math.max(16ms, root.fling-ms + 32ms);
+        running: false;
+        triggered => { self.stop(); root.fling-ms = 0ms; }
+    }
 
     function bounded(y: length) -> length {
         return Math.clamp(y, Math.min(0px, root.height - root.content-height), 0px);
     }
     public function stop() {
+        root.fling-ms = 0ms;
+        fling-end.stop();
         // Assigning the current native position cancels its property animation.
         native.content-y = root.bounded(root.content-y);
         root.content-y = native.content-y;
+    }
+    // A parent gesture that caught a vertical drag (a page swipe handler)
+    // scrolls the page 1:1 with these, then hands its finger speed over.
+    public function pan-to(y: length) {
+        root.fling-ms = 0ms;
+        fling-end.stop();
+        native.content-y = root.bounded(y);
+    }
+    // `velocity` in px per ms; positive moves the content down. Constant
+    // deceleration, the same feel as TouchRail's fling.
+    public function fling(velocity: float) {
+        let v = Math.clamp(velocity, -8, 8);
+        if Math.abs(v) <= 0.08 { return; }
+        let ms = Math.abs(v) / 0.0035;
+        let distance = v * ms / 2;
+        let cy = native.content-y;
+        let target = root.bounded(cy + distance * 1px);
+        let part = Math.abs((target - cy) / 1px) / Math.abs(distance);
+        // Stopping early at an end takes proportionally less time.
+        root.fling-ms = Math.max(160, Math.min(1400, ms * Math.sqrt(Math.max(0.05, part)))) * 1ms;
+        native.content-y = target;
+        fling-end.stop();
+        fling-end.start();
     }
     changed content-y => {
         // Native movement already has this value. Writing it back would stop
@@ -41,7 +74,7 @@ export component LibraryScroll inherits Rectangle {
         // Native physics deliberately intercepts ordinary value assignments.
         // Explicit application offsets must replace that physics binding;
         // this applies only to our writes, not native gesture animations.
-        animate content-y { duration: 0ms; }
+        animate content-y { duration: root.fling-ms; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
         init => { self.content-y = root.content-y; }
         changed content-y => {
             // A retained offset can be assigned before this deferred native
