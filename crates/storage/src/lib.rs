@@ -85,10 +85,49 @@ pub fn init_at(data_dir: &Path) {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| Error::new(ErrorKind::Unavailable, e))?;
         }
-        Database::create(path).map_err(|e| Error::new(ErrorKind::Unavailable, e))
+        let mut db = Database::create(path).map_err(|e| Error::new(ErrorKind::Unavailable, e))?;
+        compact_if_sparse(&mut db, path);
+        Ok(db)
     });
     if let Err(e) = result {
         report(e.clone());
+    }
+}
+
+/// Files below this are never worth a startup compaction.
+const COMPACT_MIN_FILE: u64 = 32 * 1024 * 1024;
+
+/// redb reuses freed pages but never returns them to the OS, so a store that
+/// rewrites large values grows to its high-water mark (plus fragmentation) and
+/// stays there. Compact once at open, before any reader exists, when at least
+/// half of a sizeable file is free space. Failure only leaves the file large.
+fn compact_if_sparse(db: &mut Database, path: &Path) {
+    let Ok(file) = std::fs::metadata(path).map(|m| m.len()) else {
+        return;
+    };
+    if file < COMPACT_MIN_FILE {
+        return;
+    }
+    let used = match db.begin_write().and_then(|txn| {
+        let stats = txn.stats().map_err(redb::TransactionError::from);
+        txn.abort().map_err(redb::TransactionError::from)?;
+        stats
+    }) {
+        Ok(stats) => stats.allocated_pages() * stats.page_size() as u64,
+        Err(e) => {
+            eprintln!("nova storage: could not measure database: {e}");
+            return;
+        }
+    };
+    if used.saturating_mul(2) > file {
+        return;
+    }
+    match db.compact() {
+        Ok(_) => {
+            let after = std::fs::metadata(path).map(|m| m.len()).unwrap_or(file);
+            eprintln!("nova storage: compacted database {file} -> {after} bytes");
+        }
+        Err(e) => eprintln!("nova storage: compaction failed: {e}"),
     }
 }
 
@@ -463,6 +502,38 @@ mod tests {
         let mut bytes = vec![0; usize::try_from(backend.len().unwrap()).unwrap()];
         backend.read(0, &mut bytes).unwrap();
         bytes
+    }
+
+    #[test]
+    fn sparse_database_is_compacted_at_open_and_keeps_live_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sparse.redb");
+        let db = Database::create(&path).unwrap();
+        let big = "x".repeat(1024 * 1024);
+        // Live rows written after the bulk pin the file's tail, as in a store
+        // that keeps rewriting large values: redb only trims a free tail.
+        for i in 0..48 {
+            write_to(&db, &[(format!("big:{i}"), Some(big.clone()))], false).unwrap();
+        }
+        write_to(&db, &[("keep".into(), Some("value".into()))], false).unwrap();
+        write_to(&db, &[("tail".into(), Some(big.clone()))], false).unwrap();
+        let removed = (0..48)
+            .map(|i| (format!("big:{i}"), None))
+            .collect::<Vec<_>>();
+        write_to(&db, &removed, false).unwrap();
+        drop(db);
+        let before = std::fs::metadata(&path).unwrap().len();
+        assert!(before >= COMPACT_MIN_FILE, "fixture is {before} bytes");
+
+        let mut db = Database::create(&path).unwrap();
+        compact_if_sparse(&mut db, &path);
+        let after = std::fs::metadata(&path).unwrap().len();
+        assert!(after * 4 < before, "{before} -> {after}");
+        assert_eq!(
+            read_from(&db, "keep").unwrap().map(|(v, _)| v).as_deref(),
+            Some("value")
+        );
+        assert_eq!(read_from(&db, "big:0").unwrap(), None);
     }
 
     #[test]
