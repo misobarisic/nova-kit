@@ -375,7 +375,7 @@ export component SheetButton inherits Rectangle {
     private property <length> base-height: root.kind == 2 ? (InterfaceStyle.tv ? 56px : 44px) : (InterfaceStyle.tv ? 60px : 48px);
     height: Math.max(root.base-height, button_label.preferred-height + 16px);
     border-radius: Math.min(Theme.button_corner_radius, root.base-height / 2);
-    background: root.kind == 0 ? (touch.feedback-active ? Theme.current.accent_hover : Theme.current.accent)
+    background: root.kind == 0 ? (touch.feedback-active ? Theme.current.accent_hover : Theme.current.primary_button)
         : root.kind == 1 ? (touch.feedback-active ? Theme.current.settings_control_hover : Theme.current.settings_control)
         : touch.feedback-active ? Theme.current.settings_control : transparent;
     animate background { duration: Anim.hover_fast; }
