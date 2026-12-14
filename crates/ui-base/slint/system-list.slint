@@ -1,0 +1,295 @@
+import { InterfaceStyle, Theme, Anim, SettingsStyle } from "@NovaUiShared";
+import { ControlTouchArea } from "control-input.slint";
+import { IcMoreHoriz } from "icons.slint";
+import { Cinema } from "cinema.slint";
+import { ToggleSwitch, SettingsCard } from "settings-controls.slint";
+import { SettingsGroupLabel, SettingsNote } from "settings-list.slint";
+
+// Parts for the System settings pages (addons, storage, data, logs) in the
+// More menu's look. They sit beside settings-list.slint's rows.
+
+// Wrapped small print sized to its real wrapped height: the page hosts
+// publish their measured height to a scrolling shell, and a wrapped Text
+// otherwise reports a single line there.
+component MeasuredNote inherits Rectangle {
+    in property <string> text;
+    min-width: 0px;
+    vertical-stretch: 0;
+    height: note_measure.preferred-height;
+    SettingsNote { x: 0px; y: 0px; width: parent.width; height: parent.height; text: root.text; }
+    Rectangle {
+        height: 0px; clip: true;
+        note_measure := SettingsNote { width: root.width; text: root.text; }
+    }
+}
+
+// One group: a quiet label, the group's card and an optional note under
+// it. Put rows (SettingsRow, SettingsNavRow, SettingsActionRow…) inside.
+export component SettingsGroupBox inherits VerticalLayout {
+    in property <string> label;
+    in property <string> note;
+    spacing: 8px;
+    vertical-stretch: 0;
+    if root.label != "": VerticalLayout {
+        padding-left: 6px; padding-right: 6px;
+        SettingsGroupLabel { text: root.label; }
+    }
+    SettingsCard { @children }
+    if root.note != "": VerticalLayout {
+        padding-left: 6px; padding-right: 6px;
+        MeasuredNote { text: root.note; }
+    }
+}
+
+// A free-standing note between groups (statuses, explanations), inset
+// like a group's note.
+export component SettingsGroupNote inherits VerticalLayout {
+    in property <string> text;
+    padding-left: 6px; padding-right: 6px;
+    vertical-stretch: 0;
+    MeasuredNote { text: root.text; }
+}
+
+// One row's slice of a group card, for lists whose groups come from a flat
+// model (one row per item, a group starting wherever its key changes). The
+// first slice rounds the top, the last the bottom; true black keeps the
+// card's outline without drawing it between slices.
+export component SettingsCardSlice inherits Rectangle {
+    in property <bool> first: true;
+    in property <bool> last: true;
+    property <length> top-r: root.first ? Theme.card_corner_radius : 0px;
+    property <length> bottom-r: root.last ? Theme.card_corner_radius : 0px;
+    background: Theme.current.card;
+    border-top-left-radius: root.top-r; border-top-right-radius: root.top-r;
+    border-bottom-left-radius: root.bottom-r; border-bottom-right-radius: root.bottom-r;
+    clip: true;
+    vertical-stretch: 0;
+    @children
+    // Outline taller than the slice: the edges it must not draw (between
+    // slices) fall outside the clip.
+    if Theme.true_black: Rectangle {
+        x: 0px; width: parent.width;
+        y: root.first ? 0px : -2px;
+        height: parent.height + (root.first ? 0px : 2px) + (root.last ? 0px : 2px);
+        border-width: 1px; border-color: Theme.current.border_soft;
+        border-top-left-radius: root.top-r; border-top-right-radius: root.top-r;
+        border-bottom-left-radius: root.bottom-r; border-bottom-right-radius: root.bottom-r;
+    }
+}
+
+// One entry of a row's inline menu: plain text lined up with the row's
+// title, the destructive one in its ink.
+component InlineMenuItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <length> inset: 72px;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    height: InterfaceStyle.tv ? 64px : 48px;
+    opacity: root.enabled ? 1 : 0.45;
+    background: !root.enabled ? transparent
+        : touch.feedback-active ? Theme.current.settings_control
+        : touch.has-hover ? Cinema.hover-wash : transparent;
+    animate background { duration: Anim.hover_fast; }
+    property <bool> focus-visible: root.enabled && SettingsStyle.keyboard-mode && (root.focused || item_focus.has-focus);
+    changed focus-visible => {
+        if (self.focus-visible) {
+            SettingsStyle.reveal_control(root.absolute-position.y, root.height, false);
+        }
+    }
+    Rectangle { x: root.inset; y: 0px; width: parent.width - root.inset; height: 1px; background: Cinema.line; }
+    Text {
+        x: root.inset; width: parent.width - root.inset - 16px; height: 100%;
+        text: root.label;
+        color: root.danger ? Theme.current.text_destructive : Theme.current.text_bright;
+        font-size: InterfaceStyle.tv ? 20px : 15px; font-weight: 500;
+        vertical-alignment: center; overflow: elide;
+    }
+    forward-focus: item_focus;
+    item_focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            SettingsStyle.keyboard-mode = true;
+            if e.text == Key.Return || e.text == " " { if !InterfaceStyle.tv || !e.repeat { root.clicked(); } accept } else { reject }
+        }
+    }
+    touch := ControlTouchArea {
+        enabled: root.enabled;
+        width: 100%; height: 100%;
+        mouse-cursor: pointer;
+        clicked => { SettingsStyle.keyboard-mode = false; root.clicked(); }
+    }
+    Rectangle {
+        x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px;
+        border-radius: Cinema.r-sm;
+        border-width: root.focus-visible ? 2px : 0px;
+        border-color: Theme.current.focus_ring;
+    }
+}
+
+// An installed addon: logo, name, what it provides, its on/off switch and a
+// ⋯ button. Tapping the row or ⋯ opens its menu inline under it
+// (configure, reorder, copy link, refresh, remove); keyboard focus on any
+// of those actions opens it too. Removing takes two presses: the owner keeps
+// the armed state and is told to disarm after five seconds.
+//
+// Keyboard columns (`kb-col`): 0 switch, 1 configure, 2 copy link,
+// 3 refresh, 4 remove, 5 move up, 6 move down.
+export component AddonListRow inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <image> logo;
+    in property <string> initial;
+    in property <bool> on;
+    in property <bool> refreshing: false;
+    in property <bool> has-config: false;
+    in property <bool> expanded: false;
+    in property <bool> can-move-up: true;
+    in property <bool> can-move-down: true;
+    in property <bool> kb-focused-row: false;
+    in property <bool> kb-active: false;
+    in property <int> kb-col: -1;
+    in property <bool> remove-armed: false;
+    in property <bool> divider: root.y > 0;
+    callback toggled(bool);
+    callback menu-toggled();
+    callback configure();
+    callback copy-link();
+    callback refresh();
+    callback arm-remove();
+    callback disarm-remove();
+    callback remove();
+    callback move-up();
+    callback move-down();
+    property <bool> kb-here: root.kb-active && root.kb-focused-row;
+    out property <bool> open: root.expanded || (root.kb-here && root.kb-col >= 1);
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    min-height: row_col.preferred-height;
+    vertical-stretch: 0;
+    background: Theme.current.card;
+    Timer {
+        interval: 5s;
+        running: root.remove-armed;
+        triggered => { root.disarm-remove(); }
+    }
+    row_col := VerticalLayout {
+        spacing: 0px;
+        head := Rectangle {
+            height: InterfaceStyle.tv ? 80px : 64px;
+            background: head_touch.feedback-active ? Theme.current.settings_control
+                : head_touch.has-hover ? Cinema.hover-wash : transparent;
+            animate background { duration: Anim.hover_fast; }
+            if root.divider: Rectangle { x: 16px; y: 0px; width: parent.width - 16px; height: 1px; background: Cinema.line; }
+            head_touch := ControlTouchArea {
+                width: 100%; height: 100%;
+                mouse-cursor: pointer;
+                clicked => { SettingsStyle.keyboard-mode = false; root.menu-toggled(); }
+            }
+            HorizontalLayout {
+                padding-left: 16px; padding-right: 4px; padding-top: 10px; padding-bottom: 10px;
+                spacing: 12px;
+                Rectangle {
+                    width: 40px; height: 40px; y: (parent.height - self.height) / 2;
+                    border-radius: 10px; clip: true;
+                    background: Theme.current.selection_wash;
+                    if root.logo.width > 0: Image { source: root.logo; width: 100%; height: 100%; image-fit: contain; }
+                    if root.logo.width == 0: Text {
+                        text: root.initial; width: 100%; height: 100%;
+                        font-size: 18px; font-weight: 700; color: Theme.current.accent_soft;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1; min-width: 0px; alignment: center; spacing: 2px;
+                    Text {
+                        text: root.title; color: Theme.current.text_bright;
+                        font-size: InterfaceStyle.tv ? 22px : 16px; font-weight: 500;
+                        overflow: elide; min-width: 0px;
+                    }
+                    if root.subtitle != "" || root.refreshing: Text {
+                        text: root.refreshing ? @tr("Refreshing…") : root.subtitle;
+                        color: Theme.current.text_settings;
+                        font-size: InterfaceStyle.tv ? 18px : 13px; overflow: elide; min-width: 0px;
+                    }
+                }
+                ToggleSwitch {
+                    y: (parent.height - self.height) / 2;
+                    name: root.title;
+                    checked: root.on;
+                    focused: root.kb-here && root.kb-col == 0;
+                    toggled => { root.toggled(self.checked); }
+                }
+                menu_button := Rectangle {
+                    width: 44px; height: 44px; y: (parent.height - self.height) / 2;
+                    border-radius: 22px;
+                    background: menu_touch.feedback-active ? Theme.current.settings_control_hover
+                        : menu_touch.has-hover || root.open ? Theme.current.settings_control : transparent;
+                    border-width: menu_focus.has-focus && SettingsStyle.keyboard-mode ? 2px : 0px;
+                    border-color: Theme.current.focus_ring;
+                    accessible-role: button;
+                    accessible-label: @tr("More actions for {}", root.title);
+                    accessible-expandable: true;
+                    accessible-expanded: root.open;
+                    accessible-action-default => { root.menu-toggled(); }
+                    IcMoreHoriz { width: 22px; height: 22px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; fill: Theme.current.text_settings; }
+                    forward-focus: menu_focus;
+                    menu_focus := FocusScope {
+                        key-pressed(e) => {
+                            SettingsStyle.keyboard-mode = true;
+                            if e.text == Key.Return || e.text == " " { root.menu-toggled(); accept } else { reject }
+                        }
+                    }
+                    menu_touch := ControlTouchArea {
+                        width: 100%; height: 100%; mouse-cursor: pointer;
+                        clicked => { SettingsStyle.keyboard-mode = false; root.menu-toggled(); }
+                    }
+                }
+            }
+        }
+        // Visual order: configure, reorder, share, refresh, then remove last
+        // in the destructive ink.
+        if root.open: VerticalLayout {
+            spacing: 0px;
+            if root.has-config: InlineMenuItem {
+                label: @tr("Configure");
+                focused: root.kb-here && root.kb-col == 1;
+                clicked => { root.configure(); }
+            }
+            InlineMenuItem {
+                label: @tr("Move up");
+                enabled: root.can-move-up;
+                focused: root.kb-here && root.kb-col == 5;
+                clicked => { root.move-up(); }
+            }
+            InlineMenuItem {
+                label: @tr("Move down");
+                enabled: root.can-move-down;
+                focused: root.kb-here && root.kb-col == 6;
+                clicked => { root.move-down(); }
+            }
+            InlineMenuItem {
+                label: @tr("Copy link");
+                focused: root.kb-here && root.kb-col == 2;
+                clicked => { root.copy-link(); }
+            }
+            InlineMenuItem {
+                label: root.refreshing ? @tr("Refreshing…") : @tr("Refresh");
+                enabled: !root.refreshing;
+                focused: root.kb-here && root.kb-col == 3;
+                clicked => { root.refresh(); }
+            }
+            InlineMenuItem {
+                label: root.remove-armed ? @tr("Confirm remove") : @tr("Remove");
+                danger: true;
+                focused: root.kb-here && root.kb-col == 4;
+                clicked => { if root.remove-armed { root.remove(); } else { root.arm-remove(); } }
+            }
+        }
+    }
+}

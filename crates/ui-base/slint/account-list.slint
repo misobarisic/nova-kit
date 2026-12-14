@@ -1,0 +1,100 @@
+import { InterfaceStyle, Theme, SettingsStyle } from "@NovaUiShared";
+import { ControlTouchArea } from "control-input.slint";
+import { SettingsCard, ToggleSwitch } from "settings-controls.slint";
+import { SettingsRow } from "settings-row.slint";
+import { SettingsGroupLabel, SettingsNote } from "settings-list.slint";
+import { Cinema } from "cinema.slint";
+
+// Pieces for list pages built from settings-list.slint rows (profiles, sync,
+// devices, tracking services, watch party, stats): a labelled group, a
+// switch row the whole of which is the tap target, and a padded row for a
+// text field. They share the More menu's look: plain rows on the group's
+// card, hairlines between them.
+
+// One group: an optional quiet label, the card with its rows, and an
+// optional footnote under the card. Rows go in as children.
+export component SettingsGroup inherits VerticalLayout {
+    in property <string> label;
+    in property <string> note;
+    spacing: 0px;
+    vertical-stretch: 0;
+    min-width: 0px;
+    if root.label != "": HorizontalLayout {
+        padding-left: 16px; padding-right: 16px; padding-bottom: 8px;
+        SettingsGroupLabel { text: root.label; }
+    }
+    SettingsCard { @children }
+    if root.note != "": HorizontalLayout {
+        padding-left: 16px; padding-right: 16px; padding-top: 8px;
+        SettingsNote { text: root.note; }
+    }
+}
+
+// A setting switched on or off. The whole row is the tap target; the switch
+// shows the state and still takes taps and keys itself. `setting-key` keeps
+// the sync scope badge and Settings search mark of SettingsRow.
+export component SettingsToggleRow inherits Rectangle {
+    in property <string> setting-key;
+    in property <string> title;
+    in property <string> subtitle;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <bool> divider: root.y > 0;
+    // Fired after the state flipped, by the row or by the switch.
+    callback toggled(bool);
+    public function focus_control() { switch.focus(); }
+    min-width: 0px;
+    height: row.height;
+    background: Theme.current.card;
+    row_touch := ControlTouchArea {
+        enabled: root.enabled;
+        width: 100%; height: 100%;
+        mouse-cursor: pointer;
+        clicked => {
+            SettingsStyle.keyboard-mode = false;
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+    row := SettingsRow {
+        x: 0px; y: 0px; width: root.width;
+        setting-key: root.setting-key;
+        row-title: root.title;
+        row-desc: root.subtitle;
+        focused: root.focused;
+        divider: root.divider;
+        switch := ToggleSwitch {
+            name: root.title;
+            checked <=> root.checked;
+            enabled: root.enabled;
+            focused: root.focused;
+            toggled => { root.toggled(self.checked); }
+        }
+    }
+    // Press wash over the row; it takes no input of its own.
+    Rectangle {
+        background: row_touch.feedback-active ? Cinema.hover-wash : transparent;
+    }
+    forward-focus: switch;
+    opacity: root.enabled ? 1 : 0.45;
+}
+
+// A text field (or a field and its button) inside a group's card, padded
+// like the other rows and split from them by the same hairline.
+export component SettingsFieldRow inherits Rectangle {
+    in property <bool> divider: root.y > 0;
+    // `center` for a lone picture such as a QR code.
+    in property <LayoutAlignment> alignment: LayoutAlignment.stretch;
+    min-width: 0px;
+    min-height: field_row.min-height;
+    preferred-height: field_row.preferred-height;
+    if root.divider: Rectangle { x: 16px; y: 0px; width: parent.width - 16px; height: 1px; background: Cinema.line; }
+    field_row := HorizontalLayout {
+        padding-left: 16px; padding-right: 16px;
+        padding-top: InterfaceStyle.tv ? 12px : 10px; padding-bottom: InterfaceStyle.tv ? 12px : 10px;
+        spacing: 10px;
+        alignment: root.alignment;
+        @children
+    }
+}

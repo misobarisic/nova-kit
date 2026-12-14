@@ -1,0 +1,471 @@
+import { InterfaceStyle, Theme, Anim, SettingsStyle } from "@NovaUiShared";
+import { ControlTouchArea } from "control-input.slint";
+import { ScrollView } from "scrollview.slint";
+import { IcChevronRight, IcChevronDown, IcMoreHoriz, IcPlay } from "icons.slint";
+import { Cinema } from "cinema.slint";
+
+// Media lists for pages opened from More (watch queue, bookmarks, downloads,
+// about, the updater): the More menu's look carried over to rows that show a
+// poster. Rows sit on a SettingsCard, split by inset hairlines; captions are
+// quiet labels above the card; one primary action per view. Pages own their
+// keyboard model (a selected row plus a selected action), so rows draw the
+// ring from `focused` instead of taking focus themselves.
+
+// Material "arrow_upward" (Apache-2.0), for update offers.
+export component IcArrowUpward inherits Path {
+    commands: "M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z";
+    viewbox-width: 24;
+    viewbox-height: 24;
+}
+
+// Line icons (24×24 viewbox, drawn with a 2px stroke) for row actions and
+// MenuSheet `item_icons`: one family across these pages.
+export global MediaIcons {
+    out property <string> play: "M7 4.5v15l12-7.5z";
+    out property <string> play-from: "M5 4v16M9 12l10-7v14z";
+    out property <string> up: "M12 19V5M6 11l6-6 6 6";
+    out property <string> down: "M12 5v14M6 13l6 6 6-6";
+    out property <string> trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3";
+    out property <string> skip: "M5 5l10 7-10 7zM19 5v14";
+    out property <string> stop: "M6 6h12v12H6z";
+    out property <string> clear: "M4 7h16M6 7l1 13h10l1-13M9 12l6 6M15 12l-6 6";
+    out property <string> edit: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4";
+    out property <string> pause: "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z";
+    out property <string> close: "M6 6l12 12M18 6L6 18";
+    out property <string> retry: "M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5";
+}
+
+// A stroked line icon from MediaIcons.
+export component LineIcon inherits Path {
+    in property <color> ink: Theme.current.text_settings;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: transparent;
+    stroke: root.ink;
+    stroke-width: 2px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    accessible-role: none;
+}
+
+// A round 44px (TV 56px) icon action: row trailing actions, transfer
+// pause/resume. tone 0 quiet, 1 accent fill, 2 destructive ink, 3 tonal fill.
+export component RowIconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <int> tone: 0;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    // Filled glyphs (play) read better solid at this size.
+    in property <bool> solid: false;
+    callback clicked();
+    width: InterfaceStyle.tv ? 56px : 44px;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: root.tone == 1 ? (touch.feedback-active ? Theme.current.accent_hover : Theme.current.accent)
+        : root.tone == 3 ? (touch.feedback-active ? Theme.current.settings_control_hover : Theme.current.settings_control)
+        : touch.feedback-active ? Theme.current.settings_control_hover
+        : touch.has-hover ? Theme.current.settings_control : transparent;
+    animate background { duration: Anim.hover_fast; }
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    private property <color> ink: root.tone == 1 ? Theme.current.on_accent
+        : root.tone == 2 ? Theme.current.text_destructive : Theme.current.text_primary;
+    if root.solid: Path {
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        width: InterfaceStyle.tv ? 24px : 18px; height: self.width;
+        viewbox-width: 24; viewbox-height: 24;
+        commands: root.icon; fill: root.ink;
+        accessible-role: none;
+    }
+    if !root.solid: LineIcon {
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        width: InterfaceStyle.tv ? 26px : 20px; height: self.width;
+        commands: root.icon; ink: root.ink;
+    }
+    touch := ControlTouchArea {
+        enabled: root.enabled; mouse-cursor: pointer;
+        clicked => { SettingsStyle.keyboard-mode = false; root.clicked(); }
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: root.focused && root.enabled ? 2px : 0px;
+        border-color: Theme.current.focus_ring;
+    }
+}
+
+// An accent text action beside a caption ("Clear watched", "Newest first ▾").
+export component TextAction inherits Rectangle {
+    in property <string> label;
+    in property <bool> menu: false;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <bool> danger: false;
+    callback clicked();
+    height: InterfaceStyle.tv ? 56px : 44px;
+    width: action_row.preferred-width + 16px;
+    horizontal-stretch: 0;
+    border-radius: Math.min(Theme.button_corner_radius, self.height / 2);
+    background: touch.feedback-active ? Theme.current.settings_control : transparent;
+    animate background { duration: Anim.hover_fast; }
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    action_row := HorizontalLayout {
+        x: 8px; width: parent.width - 16px; spacing: 4px; alignment: center;
+        Text {
+            text: root.label; vertical-alignment: center;
+            color: root.danger ? Theme.current.text_destructive : Theme.current.accent_soft;
+            font-size: InterfaceStyle.tv ? 20px : 14px; font-weight: 600;
+        }
+        if root.menu: Rectangle {
+            width: 16px;
+            IcChevronDown { width: 16px; height: 16px; y: (parent.height - self.height) / 2; fill: Theme.current.accent_soft; }
+        }
+    }
+    touch := ControlTouchArea {
+        enabled: root.enabled; mouse-cursor: pointer;
+        clicked => { SettingsStyle.keyboard-mode = false; root.clicked(); }
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: root.focused && root.enabled ? 2px : 0px;
+        border-color: Theme.current.focus_ring;
+    }
+}
+
+// A group's quiet caption with an optional text action at its end. More
+// space above (the page's spacing) than below (none: the card follows).
+export component CaptionRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> action;
+    in property <bool> action-menu: false;
+    in property <bool> action-focused: false;
+    in property <bool> action-enabled: true;
+    callback action-clicked();
+    padding-left: 6px;
+    spacing: 8px;
+    min-height: root.action != "" ? (InterfaceStyle.tv ? 56px : 44px) : (InterfaceStyle.tv ? 32px : 24px);
+    Text {
+        text: root.label; horizontal-stretch: 1; min-width: 0px;
+        vertical-alignment: root.action != "" ? center : bottom;
+        color: Cinema.text-meta;
+        font-size: InterfaceStyle.tv ? 18px : Cinema.fs-caption;
+        font-weight: Cinema.label-weight;
+        overflow: elide;
+    }
+    if root.action != "": TextAction {
+        label: root.action; menu: root.action-menu;
+        focused: root.action-focused; enabled: root.action-enabled;
+        clicked => { root.action-clicked(); }
+    }
+}
+
+// A poster row: optional poster, an optional tag line (Up next, Watched),
+// the title, up to two meta lines and a trailing slot. `trailing` 0 none,
+// 1 chevron, 2 ⋯ menu button. Children go before the trailing mark (inline
+// actions for the selected row on TV).
+export component MediaRow inherits Rectangle {
+    in property <bool> show-poster: true;
+    in property <image> poster;
+    in property <bool> has-poster: false;
+    // Small = 40×60 (queue, transfers); large = 44×66 (titles).
+    in property <bool> large-poster: false;
+    in property <string> tag;
+    // 0 muted, 1 accent.
+    in property <int> tag-tone: 0;
+    in property <string> title;
+    in property <string> subtitle;
+    // A second, quieter meta line (dates).
+    in property <string> detail;
+    in property <string> note;
+    in property <bool> dimmed: false;
+    in property <int> trailing: 0;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <bool> menu-focused: false;
+    in property <bool> divider: root.y > 0;
+    in property <length> inset-left: 14px;
+    in property <string> menu-label: @tr("More actions for {}", root.title);
+    callback clicked();
+    callback menu-clicked();
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.tag != "" ? root.tag + " · " + root.subtitle : root.subtitle;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    private property <length> poster-w: InterfaceStyle.tv ? (root.large-poster ? 60px : 52px) : (root.large-poster ? 44px : 40px);
+    min-height: Math.max(row_body.preferred-height,
+        InterfaceStyle.tv ? 96px : root.show-poster ? (root.large-poster ? 84px : 76px) : 56px);
+    background: !root.enabled ? Theme.current.card
+        : touch.feedback-active ? Theme.current.settings_control
+        : touch.has-hover ? Theme.current.card.mix(#ffffff, 0.96) : Theme.current.card;
+    animate background { duration: Anim.hover_fast; }
+    if root.divider: Rectangle { x: root.inset-left; y: 0px; width: parent.width - root.inset-left; height: 1px; background: Cinema.line; }
+    touch := ControlTouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { SettingsStyle.keyboard-mode = false; root.clicked(); }
+    }
+    row_body := HorizontalLayout {
+        padding-left: root.inset-left; padding-right: root.trailing == 2 ? 4px : 12px;
+        padding-top: 10px; padding-bottom: 10px;
+        spacing: 12px;
+        if root.show-poster: Rectangle {
+            width: root.poster-w; height: root.poster-w * 1.5;
+            y: (parent.height - self.height) / 2;
+            border-radius: Cinema.r-xs; clip: true;
+            background: Theme.current.home_artwork_placeholder;
+            opacity: root.dimmed ? 0.55 : 1;
+            if root.has-poster: Image { width: 100%; height: 100%; source: root.poster; image-fit: cover; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1; min-width: 0px; alignment: center; spacing: 2px;
+            opacity: root.dimmed ? 0.7 : 1;
+            if root.tag != "": Text {
+                text: root.tag; min-width: 0px; overflow: elide;
+                color: root.tag-tone == 1 ? Theme.current.accent_soft : Theme.current.text_settings;
+                font-size: InterfaceStyle.tv ? 18px : 12px; font-weight: 700;
+            }
+            Text {
+                text: root.title; min-width: 0px; overflow: elide;
+                color: Theme.current.text_bright;
+                font-size: InterfaceStyle.tv ? 22px : 16px; font-weight: 500;
+            }
+            if root.subtitle != "": Text {
+                text: root.subtitle; min-width: 0px; overflow: elide;
+                color: Theme.current.text_settings;
+                font-size: InterfaceStyle.tv ? 18px : 14px;
+            }
+            if root.detail != "": Text {
+                text: root.detail; min-width: 0px; overflow: elide;
+                color: Theme.current.text_settings;
+                font-size: InterfaceStyle.tv ? 16px : 12px;
+            }
+            if root.note != "": Text {
+                text: root.note; min-width: 0px; overflow: elide;
+                color: Theme.current.text_primary;
+                font-size: InterfaceStyle.tv ? 18px : 14px;
+            }
+        }
+        @children
+        if root.trailing == 1: Rectangle {
+            width: 18px;
+            IcChevronRight { width: 18px; height: 18px; y: (parent.height - self.height) / 2; fill: Cinema.text-meta; }
+        }
+        if root.trailing == 2: Rectangle {
+            width: InterfaceStyle.tv ? 56px : 44px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: parent.width; height: self.width; border-radius: self.width / 2;
+                background: menu_touch.feedback-active ? Theme.current.settings_control_hover : menu_touch.has-hover ? Theme.current.settings_control : transparent;
+                border-width: root.menu-focused && root.enabled ? 2px : 0px;
+                border-color: Theme.current.focus_ring;
+                accessible-role: button;
+                accessible-label: root.menu-label;
+                accessible-action-default => { if root.enabled { root.menu-clicked(); } }
+                IcMoreHoriz { width: 22px; height: 22px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; fill: Theme.current.text_settings; }
+                menu_touch := ControlTouchArea {
+                    enabled: root.enabled; mouse-cursor: pointer;
+                    clicked => { SettingsStyle.keyboard-mode = false; root.menu-clicked(); }
+                }
+            }
+        }
+    }
+    // Ring last so it draws over the content.
+    Rectangle {
+        x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px;
+        border-radius: Cinema.r-sm;
+        border-width: root.focused && root.enabled ? 2px : 0px;
+        border-color: Theme.current.focus_ring;
+    }
+}
+
+// A switch row where the whole row is the tap target. The switch shows the
+// bound value; the page flips it through `toggled` (bridges republish).
+export component ToggleRow inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <bool> divider: root.y > 0;
+    callback toggled();
+    accessible-role: checkbox;
+    accessible-label: root.title;
+    accessible-description: root.subtitle;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.toggled(); } }
+    min-height: Math.max(toggle_body.preferred-height, InterfaceStyle.tv ? 72px : (root.subtitle != "" ? 64px : 52px));
+    opacity: root.enabled ? 1 : 0.45;
+    background: !root.enabled ? Theme.current.card
+        : touch.feedback-active ? Theme.current.settings_control
+        : touch.has-hover ? Theme.current.card.mix(#ffffff, 0.96) : Theme.current.card;
+    animate background { duration: Anim.hover_fast; }
+    if root.divider: Rectangle { x: 16px; y: 0px; width: parent.width - 16px; height: 1px; background: Cinema.line; }
+    touch := ControlTouchArea {
+        enabled: root.enabled; mouse-cursor: pointer;
+        clicked => { SettingsStyle.keyboard-mode = false; root.toggled(); }
+    }
+    toggle_body := HorizontalLayout {
+        padding-left: 16px; padding-right: 16px; padding-top: 10px; padding-bottom: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1; min-width: 0px; alignment: center; spacing: 2px;
+            Text { text: root.title; color: Theme.current.text_bright; font-size: InterfaceStyle.tv ? 22px : 16px; font-weight: 500; wrap: word-wrap; min-width: 0px; }
+            if root.subtitle != "": Text { text: root.subtitle; color: Theme.current.text_settings; font-size: InterfaceStyle.tv ? 18px : 14px; wrap: word-wrap; min-width: 0px; }
+        }
+        Rectangle {
+            width: InterfaceStyle.tv ? 64px : 44px;
+            track := Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 100%; height: InterfaceStyle.tv ? 36px : 24px;
+                border-radius: self.height / 2;
+                border-width: 1px;
+                border-color: root.checked ? Theme.current.accent_soft : Theme.current.border_overlay;
+                background: root.checked ? Theme.current.accent_soft : Theme.current.settings_control;
+                animate background, border-color { duration: Anim.control_state; easing: ease-out; }
+                Rectangle {
+                    width: parent.height - 6px; height: self.width; y: 3px;
+                    x: root.checked ? parent.width - self.width - 3px : 3px;
+                    animate x { duration: Anim.control_state; easing: ease-out; }
+                    border-radius: self.width / 2;
+                    background: root.checked ? Theme.current.toggle_knob_active : Theme.current.toggle_knob;
+                }
+            }
+        }
+    }
+    Rectangle {
+        x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px;
+        border-radius: Cinema.r-sm;
+        border-width: root.focused && root.enabled ? 2px : 0px;
+        border-color: Theme.current.focus_ring;
+    }
+}
+
+// A thin progress track: transfers, update downloads, partly watched files.
+export component ProgressLine inherits Rectangle {
+    in property <float> fraction;
+    in property <bool> muted: false;
+    height: 4px;
+    border-radius: self.height / 2;
+    background: Theme.current.slider_track;
+    Rectangle {
+        x: 0px; height: 100%; border-radius: parent.border-radius;
+        width: parent.width * Math.clamp(root.fraction, 0, 1);
+        background: root.muted ? Theme.current.text_muted : Theme.current.accent;
+        animate width { duration: Anim.transition_fade; easing: ease-out; }
+    }
+}
+
+// A full-width sheet or dialog button. kind 0 primary (accent), 1 tonal,
+// 2 quiet text.
+export component SheetButton inherits Rectangle {
+    in property <string> label;
+    in property <int> kind: 1;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    callback clicked();
+    private property <length> base-height: root.kind == 2 ? (InterfaceStyle.tv ? 56px : 44px) : (InterfaceStyle.tv ? 60px : 48px);
+    height: Math.max(root.base-height, button_label.preferred-height + 16px);
+    border-radius: Math.min(Theme.button_corner_radius, root.base-height / 2);
+    background: root.kind == 0 ? (touch.feedback-active ? Theme.current.accent_hover : Theme.current.accent)
+        : root.kind == 1 ? (touch.feedback-active ? Theme.current.settings_control_hover : Theme.current.settings_control)
+        : touch.feedback-active ? Theme.current.settings_control : transparent;
+    animate background { duration: Anim.hover_fast; }
+    border-width: root.focused && root.enabled ? 2px : (Theme.true_black && root.kind == 1 ? 1px : 0px);
+    border-color: root.focused ? Theme.current.focus_ring : Theme.current.control_border;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    button_label := Text {
+        x: 16px; width: parent.width - 32px; height: parent.height;
+        text: root.label; wrap: word-wrap;
+        horizontal-alignment: center; vertical-alignment: center;
+        color: root.kind == 0 ? Theme.current.on_accent : root.kind == 1 ? Theme.current.text_bright : Theme.current.text_settings;
+        font-size: root.kind == 2 ? (InterfaceStyle.tv ? 20px : 14px) : (InterfaceStyle.tv ? 22px : 16px);
+        font-weight: root.kind == 0 ? 700 : 600;
+    }
+    touch := ControlTouchArea {
+        enabled: root.enabled; mouse-cursor: pointer;
+        clicked => { SettingsStyle.keyboard-mode = false; root.clicked(); }
+    }
+}
+
+// The app mark: the accent squircle with the play glyph in the accent's ink.
+export component AppMark inherits Rectangle {
+    in property <length> size: 56px;
+    width: root.size; height: root.size;
+    border-radius: root.size * 0.28;
+    background: Theme.current.accent;
+    accessible-role: none;
+    IcPlay {
+        x: (parent.width - self.width) / 2 + root.size * 0.02; y: (parent.height - self.height) / 2;
+        width: root.size * 0.46; height: self.width;
+        fill: Theme.current.on_accent;
+    }
+}
+
+// One surface for a short flow: a bottom sheet on phones that keeps its place
+// while its content changes per step, and a centred panel on wide screens and
+// TV. Mount it while shown; it slides (or fades) in on arrival. The body
+// scrolls when it outgrows the window.
+export component AdaptiveSheet inherits Rectangle {
+    in property <bool> wide: false;
+    in property <length> safe-top; in property <length> safe-bottom;
+    in property <length> safe-left; in property <length> safe-right;
+    in property <length> panel-max-width: InterfaceStyle.tv ? 720px : 520px;
+    callback dismissed();
+    private property <bool> motion: Anim.enabled && Anim.transitions;
+    private property <float> shown: 0;
+    animate shown { duration: root.motion ? 280ms : 0ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    init => { if root.motion { arm.start(); } else { root.shown = 1; } }
+    arm := Timer { interval: 1ms; running: false; triggered => { self.stop(); root.shown = 1; } }
+    // A measured scrim: the page stays readable as context, not as content.
+    Rectangle { width: 100%; height: 100%; background: Theme.current.scrim_shadow; opacity: root.shown; }
+    TouchArea { width: 100%; height: 100%; clicked => { root.dismissed(); } scroll-event(e) => { accept } }
+    private property <length> avail-w: root.width - root.safe-left - root.safe-right;
+    private property <length> panel-w: root.wide ? Math.min(root.panel-max-width, root.avail-w - 48px) : Math.min(root.avail-w, 640px);
+    private property <length> max-h: root.wide ? root.height - root.safe-top - root.safe-bottom - 48px : root.height - root.safe-top - 24px;
+    // The body's padding already clears the bottom inset on phones.
+    private property <length> body-h: sheet_body.preferred-height;
+    panel := Rectangle {
+        width: root.panel-w;
+        height: Math.min(root.body-h, root.max-h);
+        x: root.safe-left + (root.avail-w - self.width) / 2;
+        y: root.wide ? root.safe-top + (root.height - root.safe-top - root.safe-bottom - self.height) / 2
+            : root.height - self.height + (1 - root.shown) * (self.height + 24px);
+        opacity: root.wide ? root.shown : 1;
+        transform-scale: root.wide ? 0.96 + 0.04 * root.shown : 1;
+        background: Theme.current.popup;
+        border-top-left-radius: 24px; border-top-right-radius: 24px;
+        border-bottom-left-radius: root.wide ? 24px : 0px; border-bottom-right-radius: root.wide ? 24px : 0px;
+        border-width: Theme.true_black ? 1px : 0px; border-color: Theme.current.border_soft;
+        clip: true;
+        TouchArea { width: 100%; height: 100%; }
+        ScrollView {
+            width: 100%; height: 100%;
+            content-width: self.visible-width; mouse-drag-pan-enabled: true;
+            sheet_body := VerticalLayout {
+                width: panel.width;
+                padding-left: InterfaceStyle.tv ? 32px : 20px; padding-right: self.padding-left;
+                padding-top: root.wide ? 24px : 8px;
+                padding-bottom: (root.wide ? 24px : 28px) + (root.wide ? 0px : root.safe-bottom);
+                spacing: 0px; alignment: start;
+                if !root.wide: Rectangle {
+                    height: 22px;
+                    Rectangle { y: 0px; width: 36px; height: 4px; border-radius: 2px; background: Theme.current.text_muted; }
+                }
+                @children
+            }
+        }
+    }
+}

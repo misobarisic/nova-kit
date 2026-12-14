@@ -1,0 +1,384 @@
+import { InterfaceStyle, Theme, Anim, SettingsStyle } from "@NovaUiShared";
+import { ControlTouchArea } from "control-input.slint";
+import { IcChevronRight, IcChevronDown, IcCheck } from "icons.slint";
+import { Cinema } from "cinema.slint";
+import { ScrollView } from "scrollview.slint";
+import { SettingsRow } from "settings-row.slint";
+import { ToggleSwitch, Segmented, MiniSlider, SettingsCard } from "settings-controls.slint";
+import { SettingsGroupLabel, SettingsNote } from "settings-list.slint";
+
+// Setting rows in the More menu's look for pages whose rows change a value in
+// place: a switch, a segmented choice, a slider, or a value that opens a short
+// list. They sit in a SettingsCard (or a SettingsGroup) and keep SettingsRow's
+// sync badge, search highlight and TV focus card through `setting-key`.
+//
+// `focused` is the page's keyboard selection; the row's control draws the ring
+// and scrolls itself into view, as it does in a plain SettingsRow.
+
+// The hover and press wash drawn over a whole-row tap target. It sits above
+// the row so it reads on the opaque card; it takes no input.
+component RowWash inherits Rectangle {
+    in property <bool> hovered;
+    in property <bool> pressed;
+    background: root.pressed ? Cinema.line : root.hovered ? Cinema.hover-wash : transparent;
+    animate background { duration: Anim.hover_fast; easing: ease-out; }
+}
+
+// A group: the quiet label, the card and an optional footnote under it.
+export component SettingsGroup inherits VerticalLayout {
+    in property <string> label;
+    in property <string> note;
+    spacing: 8px;
+    vertical-stretch: 0;
+    if root.label != "": HorizontalLayout {
+        padding-left: 6px; padding-right: 6px;
+        SettingsGroupLabel { text: root.label; }
+    }
+    SettingsCard { @children }
+    if root.note != "": HorizontalLayout {
+        padding-left: 6px; padding-right: 6px;
+        SettingsNote { text: root.note; }
+    }
+}
+
+// A switch row. The whole row is the tap target; the switch only shows the
+// state (it still takes a direct tap).
+export component SettingsToggleRow inherits Rectangle {
+    in property <string> setting-key;
+    in property <string> title;
+    in property <string> subtitle;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <bool> divider: root.y > 0;
+    callback toggled();
+    accessible-role: checkbox;
+    accessible-label: root.title;
+    accessible-description: root.subtitle;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.flip(); }
+    function flip() {
+        if !root.enabled { return; }
+        root.checked = !root.checked;
+        root.toggled();
+    }
+    height: row.height;
+    // Dimmed as one piece: text and switch together.
+    opacity: root.enabled ? 1 : 0.45;
+    touch := ControlTouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { SettingsStyle.keyboard-mode = false; root.flip(); }
+    }
+    row := SettingsRow {
+        width: 100%; y: 0px;
+        setting-key: root.setting-key;
+        row-title: root.title;
+        row-desc: root.subtitle;
+        focused: root.focused;
+        divider: root.divider;
+        ToggleSwitch {
+            name: root.title;
+            checked <=> root.checked;
+            focused: root.focused;
+            toggled => { root.toggled(); }
+        }
+    }
+    RowWash { hovered: touch.feedback-active; pressed: touch.pressed && root.enabled; }
+    // A disabled row swallows taps that would reach the switch.
+    if !root.enabled: TouchArea { }
+}
+
+// A choice among two to four short options: the title (and subtitle) on top,
+// the segmented control under it at full width. `stacked: false` keeps the
+// control beside the text on wide pages (it still drops under a long title).
+export component SettingsSegmentRow inherits Rectangle {
+    in property <string> setting-key;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <[string]> labels;
+    in property <int> current-index;
+    in property <int> disabled-index: -1;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <bool> divider: root.y > 0;
+    in property <bool> stacked: true;
+    callback picked(int);
+    background: Theme.current.card;
+    height: col.preferred-height;
+    col := VerticalLayout {
+        width: 100%; y: 0px;
+        spacing: 0px;
+        SettingsRow {
+            setting-key: root.setting-key;
+            row-title: root.title;
+            row-desc: root.subtitle;
+            focused: root.focused;
+            divider: root.divider;
+            full-width-text: root.stacked;
+            row-min-height: InterfaceStyle.tv ? (root.stacked ? 64px : 88px) : (root.stacked ? 52px : 56px);
+            if !root.stacked: Segmented {
+                labels: root.labels;
+                current_index: root.current-index;
+                disabled_index: root.disabled-index;
+                enabled: root.enabled;
+                focused: root.focused;
+                picked(i) => { root.picked(i); }
+            }
+        }
+        if root.stacked: HorizontalLayout {
+            padding-left: 16px; padding-right: 16px; padding-bottom: 12px;
+            Segmented {
+                stretch: true;
+                labels: root.labels;
+                current_index: root.current-index;
+                disabled_index: root.disabled-index;
+                enabled: root.enabled;
+                focused: root.focused;
+                picked(i) => { root.picked(i); }
+            }
+        }
+    }
+}
+
+// A row whose value is set with a slider under it. The current value reads
+// in the subtitle line, after any description. `value` follows the caller's
+// binding even after a drag (the slider's own value is re-synced), so the
+// caller stores the new value in `changed`.
+export component SettingsSliderRow inherits Rectangle {
+    in property <string> setting-key;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> value-text;
+    in property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <bool> divider: root.y > 0;
+    callback changed(float);
+    changed value => { slider.value = root.value; }
+    background: Theme.current.card;
+    height: col.preferred-height;
+    opacity: root.enabled ? 1 : 0.45;
+    col := VerticalLayout {
+        width: 100%; y: 0px;
+        spacing: 0px;
+        SettingsRow {
+            setting-key: root.setting-key;
+            row-title: root.title;
+            row-desc: root.subtitle == "" ? root.value-text : root.value-text == "" ? root.subtitle : root.subtitle + " · " + root.value-text;
+            focused: root.focused;
+            divider: root.divider;
+            full-width-text: true;
+            row-min-height: InterfaceStyle.tv ? 64px : 52px;
+        }
+        HorizontalLayout {
+            padding-left: 16px; padding-right: 16px; padding-bottom: 8px;
+            slider := MiniSlider {
+                horizontal-stretch: 1;
+                allow-vertical-pan: true;
+                name: root.title;
+                value: root.value;
+                minimum: root.minimum;
+                maximum: root.maximum;
+                step: root.step;
+                enabled: root.enabled;
+                focused: root.focused;
+                changed(v) => { root.changed(v); }
+            }
+        }
+    }
+}
+
+// A row that shows the current value and a chevron. The whole row is the tap
+// target. With `choices` it opens a short list beside the value and reports
+// the pick; without, it reports `clicked` (an editor under the row, a page).
+// `expandable` turns the chevron down and over while `open`.
+export component SettingsValueRow inherits Rectangle {
+    in property <string> setting-key;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <[string]> choices;
+    in property <int> current-index: -1;
+    in property <int> disabled-index: -1;
+    // Shown instead of the picked choice when set (summaries, "Not set").
+    in property <string> value;
+    in property <bool> expandable: false;
+    in property <bool> open: false;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <bool> divider: root.y > 0;
+    callback picked(int);
+    callback clicked();
+    private property <string> shown: root.value != "" ? root.value
+        : root.current-index >= 0 && root.current-index < root.choices.length ? root.choices[root.current-index] : "";
+    private property <length> item-h: InterfaceStyle.tv ? 56px : 48px;
+    private property <int> popup-index: 0;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-value: root.shown;
+    accessible-description: root.subtitle;
+    accessible-enabled: root.enabled;
+    accessible-expandable: root.expandable;
+    accessible-expanded: root.open;
+    accessible-action-default => { root.activate(); }
+    function activate() {
+        if !root.enabled { return; }
+        if root.choices.length > 0 {
+            root.popup-index = Math.max(0, root.current-index);
+            popup.show();
+        } else {
+            root.clicked();
+        }
+    }
+    function pick(i: int) {
+        popup.close();
+        if i != root.disabled-index { root.picked(i); }
+    }
+    height: row.height;
+    opacity: root.enabled ? 1 : 0.45;
+    // Keyboard selection reveals the row, as the other row controls do.
+    private property <bool> focus-visible: root.enabled && SettingsStyle.keyboard-mode && root.focused;
+    changed focus-visible => {
+        if self.focus-visible { SettingsStyle.reveal_control(root.absolute-position.y, root.height, false); }
+    }
+    touch := ControlTouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { SettingsStyle.keyboard-mode = false; root.activate(); }
+    }
+    row := SettingsRow {
+        width: 100%; y: 0px;
+        setting-key: root.setting-key;
+        row-title: root.title;
+        row-desc: root.subtitle;
+        focused: root.focused;
+        divider: root.divider;
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+            min-height: InterfaceStyle.tv ? 56px : 44px;
+            if root.shown != "": Text {
+                text: root.shown;
+                max-width: InterfaceStyle.tv ? 280px : 160px;
+                overflow: elide;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                font-size: InterfaceStyle.tv ? 20px : Cinema.fs-body;
+                color: Theme.current.text_settings;
+            }
+            Rectangle {
+                width: 18px;
+                if !root.expandable: IcChevronRight { width: 18px; height: 18px; y: (parent.height - self.height) / 2; fill: Cinema.text-meta; }
+                if root.expandable: IcChevronDown {
+                    width: 18px; height: 18px; y: (parent.height - self.height) / 2; fill: Cinema.text-meta;
+                    transform-rotation: root.open ? 180deg : 0deg;
+                    animate transform-rotation { duration: Anim.enabled ? Anim.control_state : 0ms; easing: ease-out; }
+                }
+            }
+        }
+    }
+    RowWash { hovered: touch.feedback-active; pressed: touch.pressed && root.enabled; }
+    // The keyboard ring for the whole row (its value is not a control of its own).
+    Rectangle {
+        x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px;
+        border-radius: Cinema.r-sm;
+        border-width: root.focus-visible && !InterfaceStyle.tv ? 2px : 0px;
+        border-color: Theme.current.focus_ring;
+    }
+
+    // The list opens over the row with the current choice under the pointer.
+    popup := PopupWindow {
+        close-policy: close-on-click-outside;
+        width: Math.min(InterfaceStyle.tv ? 400px : 300px, Math.max(200px, root.width - 32px));
+        height: Math.min(root.choices.length, 7) * root.item-h + 12px;
+        x: root.width - self.width - 8px;
+        y: (root.height - root.item-h) / 2 - 6px - Math.min(Math.max(0, root.current-index), 6) * root.item-h;
+        forward-focus: list_scope;
+        list_scope := FocusScope {
+            init => { self.focus(); }
+            capture-key-pressed(e) => {
+                if e.text == Key.Escape || e.text == Key.Back {
+                    if !e.repeat { popup.close(); }
+                    return accept;
+                }
+                if e.text == Key.UpArrow || e.text == Key.DownArrow {
+                    SettingsStyle.keyboard-mode = true;
+                    root.popup-index = Math.clamp(root.popup-index + (e.text == Key.UpArrow ? -1 : 1), 0, root.choices.length - 1);
+                    list.viewport-y = -Math.max(0px, (root.popup-index + 1) * root.item-h + 6px - list.visible-height);
+                    return accept;
+                }
+                if (e.text == Key.Return || e.text == " ") && !e.repeat {
+                    root.pick(root.popup-index);
+                    return accept;
+                }
+                reject
+            }
+            Rectangle {
+                background: Theme.current.popup;
+                border-radius: Cinema.r-lg;
+                border-width: 1px;
+                border-color: Theme.current.border_soft;
+                drop-shadow-blur: 24px;
+                drop-shadow-offset-y: 8px;
+                drop-shadow-color: Theme.current.scrim_shadow;
+                clip: true;
+                list := ScrollView {
+                    mouse-drag-pan-enabled: true;
+                    VerticalLayout {
+                        padding-top: 6px; padding-bottom: 6px;
+                        spacing: 0px;
+                        alignment: start;
+                        for choice[i] in root.choices: item := Rectangle {
+                            property <bool> current: i == root.current-index;
+                            property <bool> usable: i != root.disabled-index;
+                            height: root.item-h;
+                            accessible-role: button;
+                            accessible-label: choice;
+                            accessible-checkable: true;
+                            accessible-checked: self.current;
+                            accessible-enabled: self.usable;
+                            accessible-action-default => { root.pick(i); }
+                            opacity: self.usable ? 1 : 0.45;
+                            background: item_touch.pressed ? Cinema.line : item_touch.feedback-active ? Cinema.hover-wash : transparent;
+                            animate background { duration: Anim.hover_fast; }
+                            HorizontalLayout {
+                                padding-left: 16px; padding-right: 14px;
+                                spacing: 12px;
+                                Text {
+                                    text: choice;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    font-size: InterfaceStyle.tv ? 20px : 16px;
+                                    font-weight: item.current ? 600 : 400;
+                                    color: item.current ? Theme.current.accent_soft : Theme.current.text_bright;
+                                }
+                                Rectangle {
+                                    width: 20px;
+                                    if item.current: IcCheck { width: 20px; height: 20px; y: (parent.height - self.height) / 2; fill: Theme.current.accent_soft; }
+                                }
+                            }
+                            // The keyboard ring on the row arrows move to.
+                            Rectangle {
+                                x: 4px; y: 2px; width: parent.width - 8px; height: parent.height - 4px;
+                                border-radius: Cinema.r-sm;
+                                border-width: SettingsStyle.keyboard-mode && i == root.popup-index ? 2px : 0px;
+                                border-color: Theme.current.focus_ring;
+                            }
+                            item_touch := ControlTouchArea {
+                                enabled: item.usable;
+                                mouse-cursor: pointer;
+                                clicked => { SettingsStyle.keyboard-mode = false; root.pick(i); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
