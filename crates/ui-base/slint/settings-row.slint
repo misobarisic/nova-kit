@@ -92,7 +92,9 @@ export component SettingsRow inherits Rectangle {
     // space with an invisible spacer.
     property <length> side-text-width: root.full-width-text ? root.inner-width : Math.min(
     Math.max(0px, root.inner-width - root.control-width - 16px),
-    root.inner-width * 0.62
+    // Only wide cards cap the text; on a phone the 62% cap left a switch
+    // row just under the stacking limit and pushed the switch below.
+    root.inner-width > 560px ? root.inner-width * 0.62 : root.inner-width
     );
     property <bool> stack-controls: root.side-text-width < (root.setting-key != "" && SettingsSync.enabled && SettingsSync.rows[SettingsSync.lookup(root.setting-key)].status == 2 ? 230px : 200px);
     property <length> badge-line-width: title_natural.preferred-width + badge_natural.preferred-width + 34px + 8px;
