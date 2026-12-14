@@ -45,7 +45,7 @@ export component PillButton inherits Rectangle {
     border-color: root.keyboard_focused ? Theme.current.focus_ring : Theme.current.control_border;
     background: root.destructive ? (touch.feedback-active ? Theme.current.destructive_control_hover : Theme.current.destructive_control) : touch.feedback-active
     ? (primary ? Theme.current.accent_hover : Theme.current.settings_control_hover)
-    : (primary ? Theme.current.accent : Theme.current.settings_control);
+    : (primary ? Theme.current.primary_button : Theme.current.settings_control);
     animate background { duration: Anim.hover_fast; }
 
     pill_lbl := Text {
@@ -548,7 +548,9 @@ export component Segmented inherits Rectangle {
         height: root.height - 2 * root.inset;
         visible: root.current_index >= 0 && root.current_index < root.labels.length && root.pill-w > 0px;
         border-radius: Math.min(Theme.button_corner_radius, self.height / 2);
-        background: Theme.current.accent;
+        // primary_button, not the accent mark: the label sits on it, and the
+        // violet mark is under 4.5:1 with white.
+        background: Theme.current.primary_button;
         animate x, width {
             duration: root.placed && Anim.enabled ? Anim.control_state : 0ms;
             easing: cubic-bezier(0.2, 0.8, 0.2, 1);
