@@ -1,0 +1,28 @@
+import { Anim } from "@NovaUiShared";
+
+// Artwork that fades in when its pixels arrive after the card is drawn (a
+// poster or still fetched from the network), instead of popping over the
+// placeholder. Pixels already present when it mounts show at once, so
+// scrolling or reopening a page never replays the fade. Keep it mounted and
+// pass an empty image until the artwork exists: a fade needs the change.
+// Follows `Anim.content` (Settings → Advanced).
+export component FadeInImage inherits Image {
+    private property <bool> loaded: root.source.width > 0;
+    private property <bool> easing-in: false;
+    private property <float> reveal: 1.0;
+    opacity: root.reveal;
+    animate reveal { duration: root.easing-in ? Anim.content_fade : 0ms; easing: ease-out; }
+    changed loaded => {
+        if root.loaded && Anim.content_fade > 0ms {
+            root.easing-in = false;
+            root.reveal = 0.0;
+            settle.restart();
+        } else if !root.loaded {
+            settle.stop();
+            root.easing-in = false;
+            root.reveal = 1.0;
+        }
+    }
+    // One frame at zero, then ease up.
+    settle := Timer { interval: 16ms; running: false; triggered => { self.stop(); root.easing-in = true; root.reveal = 1.0; } }
+}

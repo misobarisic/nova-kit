@@ -11,6 +11,10 @@ export global Anim {
     in-out property <bool> hover: true;
     in-out property <bool> player: true;
     in-out property <bool> nav_slide: true;
+    // Loaded content (Settings → Advanced): artwork that arrives after its
+    // card is drawn and same-page metadata refreshes ease in instead of
+    // snapping. Off shows them at once.
+    in-out property <bool> content: true;
 
     // Page / subpage slide and entrance fades.
     out property <duration> transition_slide: (enabled && transitions) ? 260ms : 0ms;
@@ -28,5 +32,8 @@ export global Anim {
     out property <duration> player_fast: (enabled && player) ? 120ms : 0ms;
     // Keep the persisted nav_slide switch for compatibility; navigation now
     // uses icon-only feedback, never a travelling highlight.
+    // Loaded artwork and refreshed details settling in.
+    out property <duration> content_fade: (enabled && content) ? 220ms : 0ms;
+    out property <duration> content_crossfade: (enabled && content) ? 260ms : 0ms;
     out property <duration> nav_feedback: (enabled && nav_slide) ? 220ms : 0ms;
 }
