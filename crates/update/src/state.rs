@@ -12,6 +12,8 @@ pub const MAX_STORED: usize = 48 * 1024;
 #[serde(default)]
 pub struct LocalState {
     pub automatic: Option<bool>,
+    /// The beta channel: pre-releases are offered as well.
+    pub beta: bool,
     pub next_check: u64,
     pub retry_at: u64,
     pub notice_after: u64,
@@ -32,6 +34,16 @@ impl LocalState {
 
     pub fn automatic(&self) -> bool {
         self.automatic.unwrap_or(true)
+    }
+
+    /// The channels are separate requests: the other one's cached release and
+    /// ETag go, and the next check is due. A GitHub cooldown still holds.
+    pub fn switch_channel(&mut self, beta: bool) {
+        self.beta = beta;
+        self.release = None;
+        self.etag = None;
+        self.next_check = 0;
+        self.notice_after = 0;
     }
 
     pub fn is_skipped(&self) -> bool {
@@ -106,6 +118,26 @@ mod tests {
         state.retry_at = 200;
         assert!(!state.due(100, true, true));
         assert!(state.due(200, true, true));
+    }
+
+    #[test]
+    fn switching_the_channel_forgets_the_other_channels_release() {
+        let mut state = LocalState {
+            etag: Some("W/1".into()),
+            release: Some(release("v0.0.90-beta.1")),
+            skipped: Some("v0.0.90-beta.1".into()),
+            next_check: 500,
+            retry_at: 200,
+            beta: true,
+            ..Default::default()
+        };
+        state.switch_channel(false);
+        assert!(!state.beta && state.release.is_none() && state.etag.is_none());
+        assert!(!state.due(100, true, true));
+        assert!(state.due(200, false, true));
+        assert_eq!(state.skipped.as_deref(), Some("v0.0.90-beta.1"));
+        // Installs from before the channels are on stable.
+        assert!(!LocalState::load(Some(r#"{"automatic":true}"#)).beta);
     }
 
     #[test]

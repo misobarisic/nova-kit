@@ -50,8 +50,12 @@ pub fn apk_newer_than(product: &Product, name: &str, base: &str) -> bool {
         .strip_prefix(product.asset_prefix)
         .and_then(|rest| rest.strip_prefix("-Android-"))
         .and_then(|rest| rest.strip_suffix(".apk"))
-        .and_then(|rest| rest.rsplit_once('-'))
-        .and_then(|(_, version)| semver::Version::parse(version).ok());
+        // Variants (`arm64-v8a`) and versions (`0.0.90-beta.1`) both hold
+        // dashes: the version is the longest tail that parses as one.
+        .and_then(|rest| {
+            rest.match_indices('-')
+                .find_map(|(at, _)| semver::Version::parse(&rest[at + 1..]).ok())
+        });
     version
         .zip(semver::Version::parse(base).ok())
         .is_some_and(|(apk, current)| apk.cmp_precedence(&current).is_gt())
@@ -172,6 +176,13 @@ mod tests {
             "0.0.73"
         ));
         assert!(!apk_newer_than(&P, "junk.apk", "0.0.73"));
+        for variant in ["universal", "arm64-v8a", "x86_64"] {
+            let beta = format!("Nova-Android-{variant}-0.0.90-beta.2.apk");
+            assert!(apk_newer_than(&P, &beta, "0.0.89"));
+            assert!(apk_newer_than(&P, &beta, "0.0.90-beta.1"));
+            assert!(!apk_newer_than(&P, &beta, "0.0.90-beta.2"));
+            assert!(!apk_newer_than(&P, &beta, "0.0.90"));
+        }
         assert!(apk_newer_than(
             &READER,
             "Nova-Reader-Android-universal-0.1.45.apk",

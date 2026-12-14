@@ -241,6 +241,12 @@ translated `flow::Text`s, opening a URL and quitting the event loop. It
 creates one `flow::Updater`, wires its callbacks (`check`, `set_automatic`,
 `release_requested`, `dialog_action`) and calls `tick` from a ~200 ms timer.
 
+Installs follow the stable channel (GitHub's latest release) unless `set_beta`
+turns on the beta one: the highest version among the 20 newest releases,
+pre-releases such as `v0.0.90-beta.1` and stable ones alike. An application with
+that switch also implements `Host::set_beta`. Its release workflow must publish
+beta tags as GitHub pre-releases, and leaving beta never downgrades.
+
 The release rules (`release`, `assets`, `state`), the folder checks
 (`preflight`) and the Windows swap's file logic (`swap`) are plain Rust and run
 in host tests. The `net` feature adds the blocking requests and the controller;

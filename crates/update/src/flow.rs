@@ -18,7 +18,7 @@ use crate::Product;
 use crate::assets::{self, Choice};
 use crate::net::{self, Response};
 use crate::preflight::Reason;
-use crate::release::{GithubRelease, Release, plain_notes};
+use crate::release::{Release, plain_notes};
 use crate::state::{DAY, LocalState, idle_status, status};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -81,6 +81,8 @@ pub trait Host {
     /// About's status line, one of [`crate::state::status`].
     fn set_status(&self, status: i32);
     fn set_automatic(&self, enabled: bool);
+    /// About's beta-channel switch; ignored by applications without one.
+    fn set_beta(&self, _enabled: bool) {}
     /// The passive notice, used where the app can't update itself.
     fn set_notice_visible(&self, visible: bool);
     fn set_dialog_visible(&self, visible: bool);
@@ -176,6 +178,7 @@ impl<H: Host + 'static> Updater<H> {
         updater
             .host
             .set_automatic(updater.state.borrow().automatic());
+        updater.host.set_beta(updater.state.borrow().beta);
         updater.publish();
         updater
     }
@@ -198,11 +201,11 @@ impl<H: Host + 'static> Updater<H> {
     }
 
     fn available(&self) -> bool {
-        self.state
-            .borrow()
+        let state = self.state.borrow();
+        state
             .release
             .as_ref()
-            .is_some_and(|r| r.newer_than(self.product.version))
+            .is_some_and(|r| r.on_channel(state.beta) && r.newer_than(self.product.version))
     }
 
     fn publish(&self) {
@@ -279,19 +282,16 @@ impl<H: Host + 'static> Updater<H> {
         let (tx, rx) = std::sync::mpsc::channel();
         *self.pending.borrow_mut() = Some((rx, manual));
         let product = self.product;
+        let beta = self.state.borrow().beta;
         std::thread::spawn(move || {
-            let result =
-                net::fetch_latest(&product, etag.as_deref()).and_then(|response| match response {
+            let result = net::fetch_latest(&product, beta, etag.as_deref()).and_then(|response| {
+                match response {
                     Response::Unchanged => Ok(None),
-                    Response::Release { body, etag } => {
-                        let release = GithubRelease::parse(&body)
-                            .map_err(|e| net::Error::new(e.to_string()))?;
-                        if release.version().is_none() {
-                            return Err(net::Error::new("invalid stable release version"));
-                        }
-                        Ok(Some((release.trimmed(), etag)))
-                    }
-                });
+                    Response::Release { body, etag } => Release::from_response(&body, beta)
+                        .map(|release| Some((release, etag)))
+                        .map_err(net::Error::new),
+                }
+            });
             let _ = tx.send(result);
         });
     }
@@ -357,6 +357,25 @@ impl<H: Host + 'static> Updater<H> {
         if enabled {
             self.check(false);
         }
+    }
+
+    /// About's beta-channel switch: forgets what the other channel offered (a
+    /// running check or download included) and asks the new one at once.
+    /// Leaving beta never downgrades; the install waits for a newer stable.
+    pub fn set_beta(self: &Rc<Self>, enabled: bool) {
+        if self.state.borrow().beta == enabled {
+            return;
+        }
+        self.close();
+        self.pending.borrow_mut().take();
+        self.checking.set(false);
+        self.verified.set(false);
+        self.state.borrow_mut().switch_channel(enabled);
+        self.host.set_beta(enabled);
+        self.host.set_notice_visible(false);
+        self.save();
+        self.publish();
+        self.check(true);
     }
 
     /// The notice's or About's "View release": the dialog where the app can

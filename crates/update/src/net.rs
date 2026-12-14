@@ -53,9 +53,12 @@ fn client(
     Ok(builder.build()?)
 }
 
-/// The latest release of `product.repo`. No tokens or telemetry; the body is
-/// bounded, and downloads are a separate, explicit call ([`download`]).
-pub fn fetch_latest(product: &Product, etag: Option<&str>) -> Result<Response, Error> {
+/// The latest release of `product.repo`, or the recent ones for the beta
+/// channel (GitHub's "latest" never is a pre-release);
+/// [`crate::release::Release::from_response`] reads either. No tokens or
+/// telemetry; the body is bounded, and downloads are a separate, explicit call
+/// ([`download`]).
+pub fn fetch_latest(product: &Product, beta: bool, etag: Option<&str>) -> Result<Response, Error> {
     let client = client(
         product,
         Duration::from_secs(15),
@@ -63,8 +66,9 @@ pub fn fetch_latest(product: &Product, etag: Option<&str>) -> Result<Response, E
     )?;
     let mut request = client
         .get(format!(
-            "https://api.github.com/repos/{}/releases/latest",
-            product.repo
+            "https://api.github.com/repos/{}/releases{}",
+            product.repo,
+            if beta { "?per_page=20" } else { "/latest" }
         ))
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2026-03-10");

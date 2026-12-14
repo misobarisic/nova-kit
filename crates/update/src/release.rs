@@ -60,8 +60,13 @@ struct GithubAsset {
 
 impl GithubRelease {
     pub fn parse(body: &[u8]) -> serde_json::Result<Release> {
-        let release: Self = serde_json::from_slice(body)?;
-        Ok(Release {
+        serde_json::from_slice::<Self>(body).map(Release::from)
+    }
+}
+
+impl From<GithubRelease> for Release {
+    fn from(release: GithubRelease) -> Self {
+        Self {
             tag_name: release.tag_name,
             draft: release.draft,
             prerelease: release.prerelease,
@@ -76,21 +81,46 @@ impl GithubRelease {
                     digest: asset.digest,
                 })
                 .collect(),
-        })
+        }
     }
 }
 
 impl Release {
-    /// The stable version this release names; `None` for drafts,
-    /// pre-releases and tags that are not a plain version.
+    /// The version this release names (`0.0.90`, `0.0.90-beta.1`); `None` for
+    /// drafts and tags that are not a version.
     pub fn version(&self) -> Option<semver::Version> {
-        if self.draft || self.prerelease || self.tag_name.len() > 128 {
+        if self.draft || self.tag_name.len() > 128 {
             return None;
         }
-        let version =
-            semver::Version::parse(self.tag_name.strip_prefix('v').unwrap_or(&self.tag_name))
-                .ok()?;
-        version.pre.is_empty().then_some(version)
+        semver::Version::parse(self.tag_name.strip_prefix('v').unwrap_or(&self.tag_name)).ok()
+    }
+
+    /// May this channel offer the release? Beta takes stable releases too, so
+    /// its users move on to `0.0.90` after `0.0.90-beta.3`. Both GitHub's flag
+    /// and the version keep a beta off the stable channel.
+    pub fn on_channel(&self, beta: bool) -> bool {
+        self.version()
+            .is_some_and(|version| beta || (!self.prerelease && version.pre.is_empty()))
+    }
+
+    /// The release a channel's response offers: stable asks GitHub for the
+    /// latest release, beta for the recent ones, of which the highest version
+    /// counts (GitHub lists them by date).
+    pub fn from_response(body: &[u8], beta: bool) -> Result<Self, String> {
+        let releases = if beta {
+            serde_json::from_slice::<Vec<GithubRelease>>(body)
+        } else {
+            serde_json::from_slice::<GithubRelease>(body).map(|release| vec![release])
+        }
+        .map_err(|e| e.to_string())?;
+        releases
+            .into_iter()
+            .map(Self::from)
+            .filter(|release| release.on_channel(beta))
+            .filter_map(|release| Some((release.version()?, release)))
+            .max_by(|(a, _), (b, _)| a.cmp_precedence(b))
+            .map(|(_, release)| release.trimmed())
+            .ok_or_else(|| "no usable release version".into())
     }
 
     pub fn newer_than(&self, base: &str) -> bool {
@@ -196,27 +226,90 @@ mod tests {
         assert!(release("v0.0.10").newer_than("0.0.9"));
         assert!(!release("v0.0.9").newer_than("0.0.10"));
         assert!(!release("v0.0.10+build.2").newer_than("0.0.10+build.1"));
-        for tag in [
-            "v0.0.11-beta.1",
-            "latest",
-            "../../evil",
-            "https://example.com",
-        ] {
+        for tag in ["latest", "../../evil", "https://example.com"] {
             assert!(!release(tag).newer_than("0.0.10"));
             assert!(release(tag).page_url("misobarisic/nova").is_none());
         }
         let mut draft = release("v9.0.0");
         draft.draft = true;
         assert!(!draft.newer_than("0.0.10"));
-        let mut prerelease = release("v9.0.0");
-        prerelease.prerelease = true;
-        assert!(!prerelease.newer_than("0.0.10"));
         assert_eq!(
             release("v1.2.3")
                 .page_url("misobarisic/nova-reader")
                 .as_deref(),
             Some("https://github.com/misobarisic/nova-reader/releases/tag/v1.2.3")
         );
+    }
+
+    #[test]
+    fn betas_lead_to_their_stable_version() {
+        let current = ["0.0.89", "0.0.90-beta.1", "0.0.90-beta.2", "0.0.90-beta.10"];
+        for pair in current.windows(2) {
+            assert!(release(&format!("v{}", pair[1])).newer_than(pair[0]));
+            assert!(!release(&format!("v{}", pair[0])).newer_than(pair[1]));
+        }
+        assert!(release("v0.0.90").newer_than("0.0.90-beta.10"));
+        // Back on stable, a beta install waits for stable to catch up.
+        assert!(!release("v0.0.89").newer_than("0.0.90-beta.1"));
+        assert!(!release("v0.0.90-beta.11").newer_than("0.0.90"));
+        assert_eq!(
+            release("v0.0.90-beta.1")
+                .page_url("misobarisic/nova")
+                .as_deref(),
+            Some("https://github.com/misobarisic/nova/releases/tag/v0.0.90-beta.1")
+        );
+    }
+
+    #[test]
+    fn the_stable_channel_never_takes_a_beta() {
+        assert!(release("v0.0.90").on_channel(false));
+        assert!(release("v0.0.90").on_channel(true));
+        assert!(!release("v0.0.90-beta.1").on_channel(false));
+        assert!(release("v0.0.90-beta.1").on_channel(true));
+        // Marked as a prerelease on GitHub only.
+        let mut marked = release("v0.0.90");
+        marked.prerelease = true;
+        assert!(!marked.on_channel(false));
+        let mut draft = release("v0.0.90-beta.1");
+        draft.draft = true;
+        assert!(!draft.on_channel(true));
+        assert!(!release("nightly").on_channel(true));
+    }
+
+    #[test]
+    fn each_channel_reads_its_own_response() {
+        let entry = |tag: &str, draft: bool, pre: bool| {
+            format!(r#"{{"tag_name":"{tag}","draft":{draft},"prerelease":{pre},"assets":[]}}"#)
+        };
+        let pick = |entries: &[String]| {
+            Release::from_response(format!("[{}]", entries.join(",")).as_bytes(), true)
+                .map(|release| release.tag_name)
+        };
+        let beta = |n: u32| entry(&format!("v0.0.90-beta.{n}"), false, true);
+        let old = entry("v0.0.89", false, false);
+        // The highest version, whatever the order; drafts and odd tags pass by.
+        assert_eq!(
+            pick(&[
+                entry("v0.0.91", true, false),
+                entry("nightly", false, true),
+                beta(2),
+                beta(10),
+                old.clone(),
+            ])
+            .as_deref(),
+            Ok("v0.0.90-beta.10")
+        );
+        assert_eq!(
+            pick(&[old, beta(10), entry("v0.0.90", false, false)]).as_deref(),
+            Ok("v0.0.90")
+        );
+        assert!(pick(&[]).is_err());
+        let stable = |json: String| Release::from_response(json.as_bytes(), false);
+        assert_eq!(
+            stable(entry("v0.0.89", false, false)).unwrap().tag_name,
+            "v0.0.89"
+        );
+        assert!(stable(beta(1)).is_err());
     }
 
     #[test]
