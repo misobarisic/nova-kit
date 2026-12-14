@@ -94,7 +94,7 @@ export component SettingsRow inherits Rectangle {
     Math.max(0px, root.inner-width - root.control-width - 16px),
     root.inner-width * 0.62
     );
-    property <bool> stack-controls: root.side-text-width < (root.setting-key != "" && SettingsSync.enabled && SettingsSync.rows[SettingsSync.lookup(root.setting-key)].status == 2 ? 200px : 150px);
+    property <bool> stack-controls: root.side-text-width < (root.setting-key != "" && SettingsSync.enabled && SettingsSync.rows[SettingsSync.lookup(root.setting-key)].status == 2 ? 230px : 200px);
     property <length> badge-line-width: title_natural.preferred-width + badge_natural.preferred-width + 34px + 8px;
     property <bool> badge-can-fit: root.show-badge
         && root.badge-line-width <= (root.stack-controls ? root.inner-width : Math.max(0px, root.inner-width - root.control-width - 16px));
@@ -116,7 +116,7 @@ export component SettingsRow inherits Rectangle {
     }
     property <length> text-height: measure_col.preferred-height;
 
-    // Keep at least 150px for a readable text column. Rows whose controls
+    // Keep at least 200px for a readable text column (phones put pickers below their text, as the More-style rows do). Rows whose controls
     // would crowd it instead put the controls on a second line; small controls
     // such as toggles stay beside their text. The wrapped measurement is at
     // that same live text width, so both layouts reserve enough height for
