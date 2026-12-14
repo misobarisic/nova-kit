@@ -5,6 +5,7 @@ import { SliderTouchArea } from "slider-touch.slint";
 import { SearchField } from "searchfield.slint";
 import { IcExtension, IcTag, IcImage, IcDisplay, IcPlay, IcChevronLeft, IcChevronRight, IcSettingsGear, IcSync, IcDelete, IcLink } from "icons.slint";
 import { KbMark } from "kbnav.slint";
+import { Cinema } from "cinema.slint";
 
 
 // ---- Shared Settings controls ------------------------
@@ -86,11 +87,44 @@ export component PillButton inherits Rectangle {
 
 }
 
-// Toggle switch with a 44px interaction area, matching the
-// buttons so both share the same vertical center in a row.
+// Outside focus ring: a ring beyond a canvas-coloured gap, drawn around its
+// parent. Place it as the last child of the focusable element, with
+// `target-width/height` and `radius` = the element's size and corner radius.
+export global FocusRingSize {
+    out property <length> width: InterfaceStyle.tv ? 4px : Cinema.focus-width;
+    out property <length> gap: InterfaceStyle.tv ? 3px : Cinema.focus-gap;
+}
+export component FocusRing inherits Rectangle {
+    in property <bool> visible-focus;
+    in property <length> radius: Cinema.r-md;
+    in property <length> target-width;
+    in property <length> target-height;
+    x: -(FocusRingSize.gap + FocusRingSize.width);
+    y: -(FocusRingSize.gap + FocusRingSize.width);
+    width: root.target-width + 2 * (FocusRingSize.gap + FocusRingSize.width);
+    height: root.target-height + 2 * (FocusRingSize.gap + FocusRingSize.width);
+    border-radius: root.radius + FocusRingSize.gap + FocusRingSize.width;
+    border-width: root.visible-focus ? FocusRingSize.width : 0px;
+    border-color: Theme.current.focus_ring;
+    background: transparent;
+    Rectangle {
+        x: FocusRingSize.width;
+        y: FocusRingSize.width;
+        width: parent.width - 2 * FocusRingSize.width;
+        height: parent.height - 2 * FocusRingSize.width;
+        border-radius: root.radius + FocusRingSize.gap;
+        border-width: root.visible-focus ? FocusRingSize.gap : 0px;
+        border-color: Theme.current.canvas;
+    }
+}
+
+// Toggle switch with a 44px interaction area, matching the buttons so both
+// share the same vertical center in a row. TV uses the 10-foot track:
+// 76x42, a 30px knob, a 2px outline when off and the accent fill with an
+// on-accent knob when on, plus the outside focus ring.
 export component ToggleSwitch inherits Rectangle {
     in-out property <bool> checked: false;
-    in property <color> active-thumb-color: Theme.current.toggle_knob_active;
+    in property <color> active-thumb-color: InterfaceStyle.tv ? Theme.current.on_accent : Theme.current.toggle_knob_active;
     // 6-button nav highlight.
     in property <bool> enabled: true;
     in property <bool> focused: false;
@@ -101,19 +135,20 @@ export component ToggleSwitch inherits Rectangle {
     accessible-checked <=> root.checked;
     accessible-enabled: root.enabled;
     callback toggled();
-    width: InterfaceStyle.tv ? 56px : 44px;
+    width: InterfaceStyle.tv ? 76px : 44px;
     height: InterfaceStyle.tv ? 56px : 44px;
-    border-width: (focused || (key_focus.has-focus && SettingsStyle.keyboard-mode)) && root.enabled ? 2px : 0px;
+    border-width: !InterfaceStyle.tv && (focused || (key_focus.has-focus && SettingsStyle.keyboard-mode)) && root.enabled ? 2px : 0px;
     border-color: Theme.current.focus_ring;
     border-radius: 6px;
 
-    Rectangle {
+    track := Rectangle {
         y: (parent.height - self.height) / 2;
         width: 100%;
-        height: 24px;
-        border-radius: 12px;
-        border-width: 1px;
-        private property <color> target-border-color: root.checked ? Theme.current.accent_soft : Theme.current.border_overlay;
+        height: InterfaceStyle.tv ? 42px : 24px;
+        border-radius: self.height / 2;
+        border-width: InterfaceStyle.tv ? 2px : 1px;
+        private property <color> target-border-color: root.checked ? Theme.current.accent_soft
+            : InterfaceStyle.tv ? Cinema.line-strong : Theme.current.border_overlay;
         private property <color> state-border-color: self.target-border-color;
         private property <color> target-background: root.checked ? Theme.current.accent_soft : Theme.current.settings_control;
         private property <color> state-background: self.target-background;
@@ -128,24 +163,31 @@ export component ToggleSwitch inherits Rectangle {
         background: Anim.enabled ? self.state-background : self.target-background;
 
         knob := Rectangle {
-            private property <length> target-x: root.checked ? parent.width - self.width - 3px : 3px;
+            private property <length> inset: InterfaceStyle.tv ? 6px : 3px;
+            private property <length> target-x: root.checked ? parent.width - self.width - self.inset : self.inset;
             private property <length> state-x: self.target-x;
-            private property <color> target-background: root.checked ? root.active-thumb-color : Theme.current.toggle_knob;
+            private property <color> target-background: root.checked ? root.active-thumb-color
+                : InterfaceStyle.tv ? Cinema.text-meta : Theme.current.toggle_knob;
             private property <color> state-background: self.target-background;
             private property <bool> state-motion: Anim.enabled;
             animate state-x, state-background { duration: Anim.control_state; easing: ease-out; }
             changed target-x => { self.state-x = self.target-x; }
             changed target-background => { self.state-background = self.target-background; }
-            // Reassign with the current duration so master-off cancels an old
-            // animation instead of reviving it when motion is enabled again.
             changed state-motion => { self.state-x = self.target-x; self.state-background = self.target-background; }
             x: Anim.enabled ? self.state-x : self.target-x;
             background: Anim.enabled ? self.state-background : self.target-background;
             y: (parent.height - self.height) / 2;
-            width: 18px;
-            height: 18px;
-            border-radius: 9px;
+            width: InterfaceStyle.tv ? 30px : 18px;
+            height: self.width;
+            border-radius: self.width / 2;
         }
+    }
+    // TV: the shared outside ring (tv.html), drawn only while focused.
+    if InterfaceStyle.tv: FocusRing {
+        visible-focus: root.enabled && SettingsStyle.keyboard-mode && (root.focused || key_focus.has-focus);
+        radius: track.border-radius;
+        y: track.y - (FocusRingSize.gap + FocusRingSize.width);
+        target-width: root.width; target-height: track.height;
     }
 
     key_focus := FocusScope {
@@ -162,19 +204,18 @@ export component ToggleSwitch inherits Rectangle {
         mouse-cursor: pointer;
         clicked => {
             SettingsStyle.keyboard-mode = false;
-            checked = !checked;
-            toggled();
+            root.checked = !root.checked;
+            root.toggled();
         }
     }
+    forward-focus: key_focus;
+    opacity: root.enabled ? 1 : 0.45;
     property <bool> focus_visible: root.enabled && SettingsStyle.keyboard-mode && (root.focused || key_focus.has-focus);
     changed focus_visible => {
         if (self.focus_visible) {
             SettingsStyle.reveal_control(root.absolute-position.y, root.height, false);
         }
     }
-    forward-focus: key_focus;
-    opacity: root.enabled ? 1 : 0.45;
-
 }
 
 // Square icon button for the narrow addon rows (configure / refresh /
@@ -465,162 +506,155 @@ export component MiniSlider inherits Rectangle {
 
 }
 
-// Segmented option picker (e.g. JPEG | WebP).
-export component Segmented inherits HorizontalLayout {
+// Segmented option picker: one control on a dark track, the selection a
+// filled pill that slides between options. `stretch` spreads equal segments
+// across the row's width (phones).
+export component Segmented inherits Rectangle {
     in property <[string]> labels;
-    // Keep unsupported choices visible without allowing pointer, keyboard or
-    // accessibility activation. The owning page also skips them when stepping.
     in property <int> disabled_index: -1;
-    // The owning page updates the selection in picked(). Writing a mapped
-    // index here would destroy its binding and strand selections in split rows.
+    // The owning page updates the selection in picked().
     in property <int> current_index: 0;
-    // 6-button nav highlight (Left/Right cycles when focused).
     in property <bool> enabled: true;
     in property <bool> focused: false;
+    in property <bool> stretch: false;
     callback picked(int);
-    spacing: 8px;
 
-    for opt[i] in labels: Rectangle {
-        accessible-role: button;
-        accessible-label: opt;
-        accessible-enabled: root.enabled && i != root.disabled_index;
-        accessible-checkable: true;
-        accessible-checked: root.current_index == i;
-        accessible-action-default => { if root.enabled && i != root.disabled_index { root.picked(i); } }
-        width: seg_lbl.preferred-width + 28px;
-        height: InterfaceStyle.tv ? 56px : 44px;
-        border-radius: Math.min(Theme.button_corner_radius, Math.min(self.width, self.height) / 2);
-        border-width: self.focus_visible ? 2px : (Theme.true_black ? 1px : 0px);
-        border-color: self.focus_visible ? Theme.current.focus_ring : Theme.current.control_border;
-        private property <color> target-background: root.current_index == i ? Theme.current.selection_fill : transparent;
-        private property <color> state-background: self.target-background;
-        private property <bool> state-motion: Anim.enabled;
-        animate state-background { duration: Anim.control_state; easing: ease-out; }
-        changed target-background => { self.state-background = self.target-background; }
-        // Reassign with the current duration so master-off cancels an old
-        // animation instead of reviving it when motion is enabled again.
-        changed state-motion => { self.state-background = self.target-background; }
-        background: Anim.enabled ? self.state-background : self.target-background;
-        opacity: root.enabled && i != root.disabled_index ? 1 : 0.45;
+    private property <length> track-height: InterfaceStyle.tv ? 56px : 40px;
+    private property <length> inset: 3px;
+    min-width: root.stretch ? 0px : seg_row.preferred-width;
+    preferred-width: seg_row.preferred-width;
+    horizontal-stretch: root.stretch ? 1 : 0;
+    height: root.track-height;
+    border-radius: Math.min(Theme.button_corner_radius, self.height / 2);
+    background: Theme.current.settings_control;
+    border-width: Theme.true_black ? 1px : 0px;
+    border-color: Theme.current.control_border;
 
-        seg_lbl := Text {
-            text: opt;
-            font-size: InterfaceStyle.tv ? 20px : 13px;
-            private property <color> target-color: root.current_index == i ? Theme.current.text_selected : Theme.current.text_settings;
-            private property <color> state-color: self.target-color;
-            private property <bool> state-motion: Anim.enabled;
-            animate state-color { duration: Anim.control_state; easing: ease-out; }
-            changed target-color => { self.state-color = self.target-color; }
-            // Reassign with the current duration so master-off cancels an old
-            // animation instead of reviving it when motion is enabled again.
-            changed state-motion => { self.state-color = self.target-color; }
-            color: Anim.enabled ? self.state-color : self.target-color;
-            vertical-alignment: center;
+    // Geometry of the selected segment, reported by the segment itself.
+    private property <length> pill-x: 0px;
+    private property <length> pill-w: 0px;
+    // The first placement lands without motion; later picks slide.
+    private property <bool> placed: false;
+    settle_t := Timer {
+        interval: 250ms;
+        running: true;
+        triggered => { self.running = false; root.placed = true; }
+    }
+
+    pill := Rectangle {
+        x: root.pill-x;
+        y: root.inset;
+        width: root.pill-w;
+        height: root.height - 2 * root.inset;
+        visible: root.current_index >= 0 && root.current_index < root.labels.length && root.pill-w > 0px;
+        border-radius: Math.min(Theme.button_corner_radius, self.height / 2);
+        background: Theme.current.accent;
+        animate x, width {
+            duration: root.placed && Anim.enabled ? Anim.control_state : 0ms;
+            easing: cubic-bezier(0.2, 0.8, 0.2, 1);
         }
+    }
 
-        property <bool> focus_visible: root.enabled && i != root.disabled_index && SettingsStyle.keyboard-mode && ((root.focused && root.current_index == i) || segment_focus.has-focus);
-        changed focus_visible => {
-            if (self.focus_visible) {
-                SettingsStyle.reveal_control(self.absolute-position.y, self.height, false);
+    seg_row := HorizontalLayout {
+        padding: root.inset;
+        spacing: 2px;
+        for opt[i] in root.labels: seg := Rectangle {
+            property <bool> selected: root.current_index == i;
+            property <bool> usable: root.enabled && i != root.disabled_index;
+            accessible-role: button;
+            accessible-label: opt;
+            accessible-enabled: self.usable;
+            accessible-checkable: true;
+            accessible-checked: self.selected;
+            accessible-action-default => { if self.usable { root.picked(i); } }
+            min-width: root.stretch ? 0px : seg_lbl.preferred-width + 24px;
+            preferred-width: seg_lbl.preferred-width + 24px;
+            horizontal-stretch: root.stretch ? 1 : 0;
+            border-radius: Math.min(Theme.button_corner_radius, self.height / 2);
+            background: !self.selected && seg_touch.has-hover && self.usable ? Theme.current.settings_control_hover : transparent;
+            animate background { duration: Anim.hover_fast; }
+            border-width: self.focus_visible ? 2px : 0px;
+            border-color: Theme.current.focus_ring;
+            opacity: self.usable ? 1 : 0.45;
+
+            function report() {
+                if (self.selected) {
+                    root.pill-x = self.x;
+                    root.pill-w = self.width;
+                }
             }
-        }
-        forward-focus: segment_focus;
-        segment_focus := FocusScope {
-            enabled: root.enabled && i != root.disabled_index;
-            key-pressed(e) => {
-                SettingsStyle.keyboard-mode = true;
-                if e.text == Key.Return || e.text == " " { root.picked(i); accept } else { reject }
+            init => { self.report(); }
+            changed selected => { self.report(); }
+            changed x => { self.report(); }
+            changed width => { self.report(); }
+
+            seg_lbl := Text {
+                text: opt;
+                font-size: InterfaceStyle.tv ? 20px : 13px;
+                font-weight: seg.selected ? 600 : 500;
+                color: seg.selected ? Theme.current.on_accent : Theme.current.text_settings;
+                animate color { duration: Anim.enabled ? Anim.control_state : 0ms; easing: ease-out; }
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
             }
-        }
-        TouchArea {
-            enabled: root.enabled && i != root.disabled_index;
-            width: 100%;
-            height: 100%;
-            mouse-cursor: pointer;
-            clicked => {
-                SettingsStyle.keyboard-mode = false;
-                root.picked(i);
+
+            property <bool> focus_visible: self.usable && SettingsStyle.keyboard-mode && ((root.focused && self.selected) || segment_focus.has-focus);
+            changed focus_visible => {
+                if (self.focus_visible) {
+                    SettingsStyle.reveal_control(self.absolute-position.y, self.height, false);
+                }
+            }
+            forward-focus: segment_focus;
+            segment_focus := FocusScope {
+                enabled: seg.usable;
+                key-pressed(e) => {
+                    SettingsStyle.keyboard-mode = true;
+                    if e.text == Key.Return || e.text == " " { root.picked(i); accept } else { reject }
+                }
+            }
+            seg_touch := TouchArea {
+                enabled: seg.usable;
+                mouse-cursor: pointer;
+                clicked => {
+                    SettingsStyle.keyboard-mode = false;
+                    root.picked(i);
+                }
             }
         }
     }
 }
 
-// Section title: purple icon + uppercase label.
+// Group caption above a SettingsCard, styled like the More menu's group
+// labels: small, bold, muted, sentence case, lined up with the row text.
+// `trailing` adds a quiet note at the end (e.g. "This device" for a group
+// that does not sync). `icon-kind` is accepted for older callers; no icon
+// is drawn.
 export component SectionHeader inherits HorizontalLayout {
-    in property <int> icon-kind: 0;   // 1 addons, 2 categories, 3 cache, 4 display, 5 player, 6 settings, 7 sync
+    in property <int> icon-kind: 0;
     in property <string> label;
-    spacing: 10px;
-    alignment: start;
-
-    Rectangle {
-        width: 26px;
-        height: 26px;
-
-        if icon-kind == 1: IcExtension {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 20px;
-            height: 20px;
-            fill: Theme.current.accent_soft;
-        }
-        if icon-kind == 2: IcTag {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 20px;
-            height: 20px;
-            fill: Theme.current.accent_soft;
-        }
-        if icon-kind == 3: IcImage {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 20px;
-            height: 20px;
-            fill: Theme.current.accent_soft;
-        }
-        if icon-kind == 4: IcDisplay {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 20px;
-            height: 20px;
-            fill: Theme.current.accent_soft;
-        }
-        if icon-kind == 5: IcPlay {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 20px;
-            height: 20px;
-            fill: Theme.current.accent_soft;
-        }
-        if icon-kind == 6: IcSettingsGear {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 20px;
-            height: 20px;
-            fill: Theme.current.accent_soft;
-        }
-        if icon-kind == 7: IcSync {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 20px;
-            height: 20px;
-            fill: Theme.current.accent_soft;
-        }
-        if icon-kind == 8: IcImage {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 20px;
-            height: 20px;
-            fill: Theme.current.accent_soft;
-        }
-    }
-
+    in property <string> trailing: "";
+    padding-left: 16px;
+    padding-right: 16px;
+    padding-top: InterfaceStyle.tv ? 14px : 12px;
+    padding-bottom: InterfaceStyle.tv ? 4px : 2px;
+    spacing: 8px;
     Text {
-        text: label;
-        font-size: InterfaceStyle.tv ? 22px : 16px;
-        font-weight: 600;
-        letter-spacing: 0px;
-        color: Theme.current.text_settings;
-        vertical-alignment: center;
+        horizontal-stretch: 1;
+        min-width: 0px;
+        text: root.label;
+        font-size: InterfaceStyle.tv ? 20px : Cinema.fs-caption;
+        font-weight: 700;
+        color: Cinema.text-meta;
+        vertical-alignment: bottom;
+        overflow: elide;
+    }
+    if root.trailing != "": Text {
+        horizontal-stretch: 0;
+        text: root.trailing;
+        font-size: InterfaceStyle.tv ? 18px : Cinema.fs-caption;
+        color: Cinema.text-meta;
+        vertical-alignment: bottom;
     }
 }
 
@@ -780,10 +814,73 @@ export component SettingsLink inherits Rectangle {
     }
 }
 
+// A row's current value with a chevron, like the More menu's trailing text:
+// the row opens a picker or a page to change it. Put it in a SettingsRow.
+export component SettingsValue inherits Rectangle {
+    in property <string> value;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <bool> chevron: true;
+    in property <length> max-value-width: InterfaceStyle.tv ? 280px : 180px;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.value;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    min-height: InterfaceStyle.tv ? 56px : 44px;
+    preferred-width: value_row.preferred-width;
+    border-radius: 8px;
+    background: touch.has-hover && root.enabled ? Cinema.hover-wash : transparent;
+    animate background { duration: Anim.hover_fast; }
+    border-width: root.focus_visible ? 2px : 0px;
+    border-color: Theme.current.focus_ring;
+    opacity: root.enabled ? 1 : 0.45;
+    value_row := HorizontalLayout {
+        padding-left: 8px; padding-right: root.chevron ? 2px : 8px;
+        spacing: 6px;
+        alignment: end;
+        Text {
+            text: root.value;
+            max-width: root.max-value-width;
+            overflow: elide;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            font-size: InterfaceStyle.tv ? 20px : Cinema.fs-meta + 1px;
+            color: Theme.current.text_settings;
+        }
+        if root.chevron: Rectangle {
+            width: 18px;
+            IcChevronRight { width: 18px; height: 18px; y: (parent.height - self.height) / 2; fill: Cinema.text-meta; }
+        }
+    }
+    property <bool> focus_visible: root.enabled && SettingsStyle.keyboard-mode && (root.focused || value_focus.has-focus);
+    changed focus_visible => {
+        if (self.focus_visible) {
+            SettingsStyle.reveal_control(root.absolute-position.y, root.height, false);
+        }
+    }
+    forward-focus: value_focus;
+    value_focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            SettingsStyle.keyboard-mode = true;
+            if e.text == Key.Return || e.text == " " { root.clicked(); accept } else { reject }
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { SettingsStyle.keyboard-mode = false; root.clicked(); }
+    }
+}
 
 
+// One group's raised panel, like the More menu's: no outline, rows split by
+// their own inset hairlines. True black keeps a faint edge so the panel still
+// reads against the black page.
 export component SettingsCard inherits Rectangle {
-    background: Theme.current.card; border-radius: Theme.card_corner_radius; border-width: 1px; border-color: Theme.current.border_soft;
+    background: Theme.current.card; border-radius: Theme.card_corner_radius;
+    border-width: Theme.true_black ? 1px : 0px; border-color: Theme.current.border_soft;
     vertical-stretch: 0; clip: true;
     VerticalLayout { spacing: 0px; @children }
 }

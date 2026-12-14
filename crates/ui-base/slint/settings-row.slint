@@ -1,5 +1,6 @@
-import { SettingsSync, InterfaceStyle, Theme, SettingsHighlight } from "@NovaUiShared";
+import { SettingsSync, InterfaceStyle, Theme, SettingsHighlight, Anim, SettingsStyle } from "@NovaUiShared";
 import { SettingSyncBadge } from "settings-sync.slint";
+import { Cinema } from "cinema.slint";
 
 // Settings search reveals the row it found. The overlay waits for the mounted
 // anchor, which avoids guessing row offsets in the shell or racing the shell's
@@ -16,6 +17,18 @@ export component SettingsSearchHighlight inherits Rectangle {
     border-width: root.highlighted ? 2px : 0px;
     border-color: Theme.current.focus_ring;
     border-radius: 8px;
+    // The mark only has to point the row out once it is on screen. Fading it
+    // keeps a ring that stayed from reading as stuck keyboard focus on touch
+    // screens (and from looking selected long after the jump).
+    property <bool> faded: false;
+    changed highlighted => { self.faded = false; }
+    opacity: root.faded ? 0 : 1;
+    animate opacity { duration: Anim.transition_fade; easing: ease-out; }
+    Timer {
+        interval: 1600ms;
+        running: root.highlighted && !SettingsHighlight.pending && !root.faded;
+        triggered => { root.faded = true; }
+    }
     Timer {
         interval: 32ms;
         running: root.highlighted && SettingsHighlight.pending;
@@ -29,22 +42,48 @@ export component SettingsSearchHighlight inherits Rectangle {
     }
 }
 
-// One setting row: title + description on the left, any control(s) after.
-// Rows share a solid card surface and separate with inset rules.
+// One setting row, styled like the More menu's rows: title + description on
+// the left, any control(s) after; rows share the card surface and split with
+// inset hairlines. `focused` is owned by the page's keyboard zone. On TV a
+// focused row is the option card: a rounded light fill with dark ink, inset
+// inside the raised SettingsCard surface.
+//
+// While sync is on, the scope badge sits beside the title (below it when it
+// does not fit); tapping it opens the scope dialog. Synced, the default, is a
+// quiet word; This device and overridden keep their tinted pill.
 export component SettingsRow inherits Rectangle {
     min-width: 0px;
     in property <string> setting-key: "";
     in property <string> row-title: "";
     in property <string> row-desc: "";
+    // Keyboard selection of this row (the same condition as its control's
+    // `focused`). Only TV draws it on the row itself.
+    in property <bool> focused: false;
     accessible-role: groupbox;
     accessible-id: root.setting-key == "" ? "" : "setting:" + root.setting-key;
     // Section-like rows have no trailing control to reserve a text column for.
     in property <bool> full-width-text: false;
+    in property <bool> stretch-controls: false;
+    // Hairline above the row: every row but a card's first. Rows that open
+    // a nested layout mid-card set it themselves.
+    in property <bool> divider: root.y > 0;
     in property <bool> tinted: false;
-    in property <length> row-min-height: InterfaceStyle.tv ? 88px : 64px;
+    in property <length> row-min-height: InterfaceStyle.tv ? 88px : 56px;
+    private property <bool> tv-focus: InterfaceStyle.tv && root.focused && SettingsStyle.keyboard-mode;
+    private property <color> title-ink: root.tv-focus ? Theme.current.artwork_canvas : Theme.current.text_bright;
+    private property <color> desc-ink: root.tv-focus ? Theme.current.artwork_canvas.with-alpha(0.75) : Theme.current.text_settings;
     background: Theme.current.card;
+    // TV focus card: drawn under the text, inset so neighbouring rows keep
+    // a sliver of the raised surface between them (tv.html's 10px gap).
+    if InterfaceStyle.tv: Rectangle {
+        x: 6px; y: 5px; width: parent.width - 12px; height: parent.height - 10px;
+        border-radius: Cinema.r-md;
+        background: root.tv-focus ? Theme.current.text_bright : transparent;
+        animate background { duration: Anim.hover_fast; }
+    }
     if SettingsHighlight.enabled: SettingsSearchHighlight { setting-key: root.setting-key; }
 
+    property <bool> show-badge: root.setting-key != "" && SettingsSync.enabled;
     property <length> inner-width: Math.max(0px, self.width - 32px);
     property <length> control-width: controls.preferred-width;
     property <length> control-height: controls.preferred-height;
@@ -57,7 +96,7 @@ export component SettingsRow inherits Rectangle {
     );
     property <bool> stack-controls: root.side-text-width < (root.setting-key != "" && SettingsSync.enabled && SettingsSync.rows[SettingsSync.lookup(root.setting-key)].status == 2 ? 200px : 150px);
     property <length> badge-line-width: title_natural.preferred-width + badge_natural.preferred-width + 34px + 8px;
-    property <bool> badge-can-fit: root.setting-key != "" && SettingsSync.enabled
+    property <bool> badge-can-fit: root.show-badge
         && root.badge-line-width <= (root.stack-controls ? root.inner-width : Math.max(0px, root.inner-width - root.control-width - 16px));
     property <length> text-width: root.stack-controls
         ? root.inner-width
@@ -67,7 +106,7 @@ export component SettingsRow inherits Rectangle {
     Rectangle {
         width: 0px;
         height: 0px; clip: true;
-        title_natural := Text { width: 0px; height: 0px; text: root.row-title; font-size: InterfaceStyle.tv ? 22px : 16px; font-weight: 600; }
+        title_natural := Text { width: 0px; height: 0px; text: root.row-title; font-size: InterfaceStyle.tv ? 22px : 15px; font-weight: InterfaceStyle.tv ? 600 : 500; }
         badge_natural := Text {
             width: 0px; height: 0px;
             text: SettingsSync.rows[SettingsSync.lookup(root.setting-key)].status == 1 ? @tr("Synced")
@@ -89,7 +128,9 @@ export component SettingsRow inherits Rectangle {
     : Math.max(root.text-height, root.control-height))
     );
 
-    Rectangle { x: 16px; y: parent.height - 1px; width: Math.max(0px, parent.width - 32px); height: 1px; background: Theme.current.border_subtle; }
+    // TV cards separate by the inset gap, not by hairlines.
+    // Rows in one card are split by a hairline above every row but the first.
+    if !InterfaceStyle.tv && root.divider: Rectangle { x: 16px; y: 0px; width: Math.max(0px, parent.width - 16px); height: 1px; background: Cinema.line; }
 
     title_col := VerticalLayout {
         x: 16px;
@@ -103,16 +144,16 @@ export component SettingsRow inherits Rectangle {
 
         title_line := Rectangle {
             height: Math.max(title_text.preferred-height, root.inline-badge ? 26px : 0px)
-                + (root.setting-key != "" && SettingsSync.enabled && !root.inline-badge ? 29px : 0px);
+                + (root.show-badge && !root.inline-badge ? 29px : 0px);
             title_text := Text {
                 x: 0px;
-                text: root.row-title; font-size: InterfaceStyle.tv ? 22px : 16px; font-weight: 600;
-                color: Theme.current.text_bright; wrap: word-wrap; min-width: 0px;
+                text: root.row-title; font-size: InterfaceStyle.tv ? 22px : 15px; font-weight: InterfaceStyle.tv ? 600 : 500;
+                color: root.title-ink; wrap: word-wrap; min-width: 0px;
                 width: root.inline-badge ? title_natural.preferred-width : parent.width;
                 height: self.preferred-height;
                 y: root.inline-badge ? (parent.height - self.height)/2 : 0px;
             }
-            if root.setting-key != "" && SettingsSync.enabled: scope_badge := SettingSyncBadge {
+            if root.show-badge: scope_badge := SettingSyncBadge {
                 setting_key: root.setting-key; setting_title: root.row-title;
                 width: Math.min(self.preferred-width, root.text-width);
                 x: root.inline-badge ? title_natural.preferred-width + 8px : 0px;
@@ -122,8 +163,8 @@ export component SettingsRow inherits Rectangle {
 
         if row-desc != "": Text {
             text: row-desc;
-            font-size: InterfaceStyle.tv ? 20px : 14px;
-            color: Theme.current.text_settings;
+            font-size: InterfaceStyle.tv ? 20px : 13px;
+            color: root.desc-ink;
             min-width: 0px;
             wrap: word-wrap;
         }
@@ -142,7 +183,9 @@ export component SettingsRow inherits Rectangle {
         : (root.height - self.height) / 2;
         width: root.stack-controls ? root.inner-width : root.control-width;
         height: root.control-height;
-        alignment: start;
+        // Rows that ask for it (phone Segmented) let controls span the row
+        // when stacked; others keep their natural size at the start.
+        alignment: root.stretch-controls ? stretch : start;
 
         @children
     }
@@ -164,7 +207,7 @@ export component SettingsRow inherits Rectangle {
 
             if row-desc != "": Text {
                 text: row-desc;
-                font-size: InterfaceStyle.tv ? 20px : 14px;
+                font-size: InterfaceStyle.tv ? 20px : 13px;
                 wrap: word-wrap;
                 min-width: 0px;
             }
