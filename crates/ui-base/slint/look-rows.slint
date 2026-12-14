@@ -35,9 +35,12 @@ export component SettingsGroup inherits VerticalLayout {
         SettingsGroupLabel { text: root.label; }
     }
     SettingsCard { @children }
-    if root.note != "": HorizontalLayout {
-        padding-left: 6px; padding-right: 6px;
-        SettingsNote { text: root.note; }
+    // Sized from the note's own wrapped height at its real width: a wrapped
+    // Text inside a nested layout reports one line to the page above, so a
+    // long note ran into the next group.
+    if root.note != "": Rectangle {
+        height: note-text.preferred-height;
+        note-text := SettingsNote { x: 6px; width: max(0px, parent.width - 12px); text: root.note; }
     }
 }
 
