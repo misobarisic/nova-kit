@@ -1,0 +1,339 @@
+import { InterfaceStyle, Theme, Anim, SettingsStyle } from "@NovaUiShared";
+import { ControlTouchArea } from "control-input.slint";
+import { IcChevronRight, IcOpenInNew, IcMoreHoriz } from "icons.slint";
+import { Cinema } from "cinema.slint";
+
+// List rows for pages opened from Settings and More, in the More menu's look:
+// plain text rows on the group's card, split by inset hairlines, no icon
+// tiles. Put them in a SettingsCard. `divider` draws the hairline above the
+// row (every row but a card's first).
+
+// The press/hover wash and the keyboard ring every tappable row shares.
+component RowSurface inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <bool> divider: root.y > 0;
+    in property <bool> reveal-wide: true;
+    callback activated();
+    out property <bool> focus-visible: root.enabled && SettingsStyle.keyboard-mode && (root.focused || row_focus.has-focus);
+    out property <bool> pressed: touch.feedback-active;
+    out property <bool> hovered: touch.has-hover;
+    accessible-role: button;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.activated(); } }
+    background: !root.enabled ? Theme.current.card
+        : touch.feedback-active ? Theme.current.settings_control
+        : touch.has-hover ? Theme.current.card.mix(#ffffff, 0.96) : Theme.current.card;
+    animate background { duration: Anim.hover_fast; }
+    if root.divider: Rectangle { x: 16px; y: 0px; width: parent.width - 16px; height: 1px; background: Cinema.line; }
+    changed focus-visible => {
+        if (self.focus-visible) {
+            SettingsStyle.reveal_control(root.absolute-position.y, root.height, root.reveal-wide);
+        }
+    }
+    forward-focus: row_focus;
+    row_focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            SettingsStyle.keyboard-mode = true;
+            if e.text == Key.Return || e.text == " " { root.activated(); accept } else { reject }
+        }
+    }
+    touch := ControlTouchArea {
+        enabled: root.enabled;
+        width: 100%; height: 100%;
+        mouse-cursor: pointer;
+        clicked => { SettingsStyle.keyboard-mode = false; root.activated(); }
+    }
+    @children
+    // Ring last so it draws over the row's content.
+    Rectangle {
+        x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px;
+        border-radius: Cinema.r-sm;
+        border-width: root.focus-visible ? 2px : 0px;
+        border-color: Theme.current.focus_ring;
+    }
+}
+
+// A row that opens a page or a picker: optional line icon, title, optional
+// one-line subtitle, an optional current value, and a chevron (or the
+// open-outside mark for links that leave Nova).
+export component SettingsNavRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> value;
+    // 0 chevron, 1 opens outside Nova, 2 nothing.
+    in property <int> trailing: 0;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <bool> divider: root.y > 0;
+    // Subtitle ink for states such as "Not connected" (0 normal, 1 accent, 2 warning).
+    in property <int> subtitle-tone: 0;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.value != "" ? root.value : root.subtitle;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    min-height: InterfaceStyle.tv ? 72px : (root.subtitle != "" ? 64px : 52px);
+    opacity: root.enabled ? 1 : 0.45;
+    forward-focus: surface;
+    surface := RowSurface {
+        width: 100%; height: 100%;
+        enabled: root.enabled; focused: root.focused; divider: root.divider;
+        activated => { root.clicked(); }
+        HorizontalLayout {
+            padding-left: 16px; padding-right: 12px; padding-top: 10px; padding-bottom: 10px;
+            spacing: 14px;
+            if root.icon.width > 0: Rectangle {
+                width: 24px;
+                Image {
+                    source: root.icon; width: 22px; height: 22px;
+                    y: (parent.height - self.height) / 2;
+                    colorize: Theme.current.text_settings;
+                    image-fit: contain;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1; min-width: 0px; alignment: center; spacing: 2px;
+                Text {
+                    text: root.title; color: Theme.current.text_bright;
+                    font-size: InterfaceStyle.tv ? 22px : 16px; font-weight: 500;
+                    wrap: word-wrap; min-width: 0px;
+                }
+                if root.subtitle != "": Text {
+                    text: root.subtitle;
+                    color: root.subtitle-tone == 1 ? Theme.current.accent_soft : root.subtitle-tone == 2 ? Theme.current.text_error : Theme.current.text_settings;
+                    font-size: InterfaceStyle.tv ? 18px : 13px;
+                    wrap: word-wrap; min-width: 0px;
+                }
+            }
+            if root.value != "": Text {
+                text: root.value; color: Theme.current.text_settings;
+                font-size: InterfaceStyle.tv ? 20px : 14px;
+                vertical-alignment: center; horizontal-alignment: right;
+                max-width: InterfaceStyle.tv ? 280px : 160px; overflow: elide;
+            }
+            if root.trailing == 0: Rectangle {
+                width: 18px;
+                IcChevronRight { width: 18px; height: 18px; y: (parent.height - self.height) / 2; fill: Cinema.text-meta; }
+            }
+            if root.trailing == 1: Rectangle {
+                width: 18px;
+                IcOpenInNew { width: 18px; height: 18px; y: (parent.height - self.height) / 2; fill: Cinema.text-meta; }
+            }
+        }
+    }
+}
+
+// A one-tap action drawn as a row: the label carries the action's colour
+// (accent, or the destructive ink in its own group). No chevron: it acts
+// rather than opens.
+export component SettingsActionRow inherits Rectangle {
+    in property <string> label;
+    in property <string> subtitle;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    in property <bool> busy: false;
+    in property <bool> focused: false;
+    in property <bool> divider: root.y > 0;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-description: root.subtitle;
+    accessible-action-default => { if root.enabled && !root.busy { root.clicked(); } }
+    min-height: InterfaceStyle.tv ? 72px : (root.subtitle != "" ? 64px : 52px);
+    opacity: root.enabled ? 1 : 0.45;
+    forward-focus: surface;
+    surface := RowSurface {
+        width: 100%; height: 100%;
+        enabled: root.enabled && !root.busy; focused: root.focused; divider: root.divider;
+        activated => { root.clicked(); }
+        VerticalLayout {
+            padding-left: 16px; padding-right: 16px; padding-top: 10px; padding-bottom: 10px;
+            alignment: center; spacing: 2px;
+            Text {
+                text: root.label;
+                color: root.danger ? Theme.current.text_destructive : Theme.current.accent_soft;
+                font-size: InterfaceStyle.tv ? 22px : 16px; font-weight: 600;
+                wrap: word-wrap;
+            }
+            if root.subtitle != "": Text {
+                text: root.subtitle; color: Theme.current.text_settings;
+                font-size: InterfaceStyle.tv ? 18px : 13px; wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// A list entry with a leading avatar or picture: a profile, a device, an
+// addon, a title. Tapping opens it; the optional ⋯ button opens its menu.
+export component SettingsItemRow inherits Rectangle {
+    // 0 none, 1 initials on a tinted disc, 2 round picture, 3 poster.
+    in property <int> leading: 0;
+    in property <string> initials;
+    in property <color> tint: Theme.current.accent;
+    in property <image> picture;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> value;
+    in property <bool> menu: false;
+    in property <bool> chevron: !root.menu;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <bool> menu-focused: false;
+    in property <bool> divider: root.y > 0;
+    in property <bool> current: false;
+    callback clicked();
+    callback menu-clicked();
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.subtitle;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    min-height: InterfaceStyle.tv ? 80px : (root.leading == 3 ? 84px : 64px);
+    forward-focus: surface;
+    surface := RowSurface {
+        width: 100%; height: 100%;
+        enabled: root.enabled; focused: root.focused; divider: root.divider;
+        activated => { root.clicked(); }
+        HorizontalLayout {
+            padding-left: 16px; padding-right: root.menu ? 4px : 12px; padding-top: 10px; padding-bottom: 10px;
+            spacing: 14px;
+            if root.leading == 1: Rectangle {
+                width: 40px; height: 40px; y: (parent.height - self.height) / 2;
+                border-radius: 20px; background: root.tint;
+                Text { text: root.initials; color: #ffffff; font-size: 16px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            if root.leading == 2: Rectangle {
+                width: 40px; height: 40px; y: (parent.height - self.height) / 2;
+                border-radius: 20px; clip: true; background: Theme.current.control;
+                Image { source: root.picture; width: 100%; height: 100%; image-fit: cover; }
+            }
+            if root.leading == 3: Rectangle {
+                width: 42px; height: 63px; y: (parent.height - self.height) / 2;
+                border-radius: Cinema.r-xs; clip: true; background: Theme.current.control;
+                Image { source: root.picture; width: 100%; height: 100%; image-fit: cover; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1; min-width: 0px; alignment: center; spacing: 2px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: root.title; color: Theme.current.text_bright;
+                        font-size: InterfaceStyle.tv ? 22px : 16px; font-weight: 500;
+                        overflow: elide; min-width: 0px; horizontal-stretch: 1;
+                    }
+                }
+                if root.subtitle != "": Text {
+                    text: root.subtitle;
+                    color: root.current ? Theme.current.accent_soft : Theme.current.text_settings;
+                    font-size: InterfaceStyle.tv ? 18px : 13px; overflow: elide; min-width: 0px;
+                }
+            }
+            if root.value != "": Text {
+                text: root.value; color: Theme.current.text_settings;
+                font-size: InterfaceStyle.tv ? 20px : 14px;
+                vertical-alignment: center; horizontal-alignment: right;
+            }
+            if root.chevron: Rectangle {
+                width: 18px;
+                IcChevronRight { width: 18px; height: 18px; y: (parent.height - self.height) / 2; fill: Cinema.text-meta; }
+            }
+            if root.menu: Rectangle {
+                width: 44px; height: 44px; y: (parent.height - self.height) / 2;
+                border-radius: 22px;
+                background: menu_touch.feedback-active ? Theme.current.settings_control_hover : menu_touch.has-hover ? Theme.current.settings_control : transparent;
+                border-width: root.menu-focused && SettingsStyle.keyboard-mode ? 2px : 0px;
+                border-color: Theme.current.focus_ring;
+                accessible-role: button;
+                accessible-label: @tr("More actions for {}", root.title);
+                accessible-action-default => { root.menu-clicked(); }
+                IcMoreHoriz { width: 22px; height: 22px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; fill: Theme.current.text_settings; }
+                menu_touch := ControlTouchArea {
+                    width: 100%; height: 100%; mouse-cursor: pointer;
+                    clicked => { SettingsStyle.keyboard-mode = false; root.menu-clicked(); }
+                }
+            }
+        }
+    }
+}
+
+// How full something is: a title, the amount as text and a thin bar.
+export component SettingsMeterRow inherits Rectangle {
+    in property <string> title;
+    in property <string> value;
+    in property <string> subtitle;
+    // 0..1; values over 0.9 draw in the warning ink.
+    in property <float> fraction;
+    in property <bool> divider: root.y > 0;
+    accessible-role: progress-indicator;
+    accessible-label: root.title;
+    accessible-value: root.value;
+    min-height: meter_col.preferred-height;
+    if root.divider: Rectangle { x: 16px; y: 0px; width: parent.width - 16px; height: 1px; background: Cinema.line; }
+    meter_col := VerticalLayout {
+        padding-left: 16px; padding-right: 16px; padding-top: 14px; padding-bottom: 14px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 12px;
+            Text { text: root.title; color: Theme.current.text_bright; font-size: InterfaceStyle.tv ? 22px : 16px; font-weight: 500; horizontal-stretch: 1; overflow: elide; min-width: 0px; }
+            Text { text: root.value; color: Theme.current.text_settings; font-size: InterfaceStyle.tv ? 20px : 14px; horizontal-alignment: right; }
+        }
+        Rectangle {
+            height: 6px; border-radius: 3px; background: Theme.current.slider_track;
+            Rectangle {
+                x: 0px; height: 100%; border-radius: 3px;
+                width: parent.width * Math.clamp(root.fraction, 0, 1);
+                background: root.fraction > 0.9 ? Theme.current.text_error : Theme.current.accent;
+                animate width { duration: Anim.transition_fade; easing: ease-out; }
+            }
+        }
+        if root.subtitle != "": Text { text: root.subtitle; color: Theme.current.text_settings; font-size: InterfaceStyle.tv ? 18px : 13px; wrap: word-wrap; }
+    }
+}
+
+// A read-only fact: a label and its value on one line (wrapping under on a
+// narrow phone). Versions, paths, account names.
+export component SettingsInfoRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> divider: root.y > 0;
+    // Long values such as paths and ids go under the label.
+    in property <bool> stacked: false;
+    accessible-role: text;
+    accessible-label: root.label;
+    accessible-value: root.value;
+    min-height: Math.max(InterfaceStyle.tv ? 64px : 48px, info_col.preferred-height);
+    if root.divider: Rectangle { x: 16px; y: 0px; width: parent.width - 16px; height: 1px; background: Cinema.line; }
+    info_col := VerticalLayout {
+        padding-left: 16px; padding-right: 16px; padding-top: 12px; padding-bottom: 12px;
+        alignment: center;
+        if !root.stacked: HorizontalLayout {
+            spacing: 12px;
+            Text { text: root.label; color: Theme.current.text_settings; font-size: InterfaceStyle.tv ? 20px : 14px; vertical-alignment: center; }
+            Text { text: root.value; color: Theme.current.text_bright; font-size: InterfaceStyle.tv ? 20px : 14px; horizontal-alignment: right; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; min-width: 0px; }
+        }
+        if root.stacked: VerticalLayout {
+            spacing: 2px;
+            Text { text: root.label; color: Theme.current.text_settings; font-size: InterfaceStyle.tv ? 18px : 13px; }
+            Text { text: root.value; color: Theme.current.text_bright; font-size: InterfaceStyle.tv ? 20px : 14px; wrap: word-wrap; }
+        }
+    }
+}
+
+// Small print under a card: what a group does, or what will happen.
+export component SettingsNote inherits Text {
+    color: Theme.current.text_settings;
+    font-size: InterfaceStyle.tv ? 18px : Cinema.fs-caption + 1px;
+    wrap: word-wrap;
+    min-width: 0px;
+}
+
+// The quiet label above a group's card ("Account", "Danger zone").
+export component SettingsGroupLabel inherits Text {
+    color: Cinema.text-meta;
+    font-size: InterfaceStyle.tv ? 18px : Cinema.fs-caption;
+    font-weight: Cinema.label-weight;
+    min-width: 0px;
+    overflow: elide;
+}
