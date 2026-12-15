@@ -16,7 +16,8 @@ export component FadeInImage inherits Image {
         if root.loaded && Anim.content_fade > 0ms {
             root.easing-in = false;
             root.reveal = 0.0;
-            settle.restart();
+            // restart() alone does nothing on a timer that never ran.
+            settle.start(); settle.restart();
         } else if !root.loaded {
             settle.stop();
             root.easing-in = false;

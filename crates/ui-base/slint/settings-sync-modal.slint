@@ -13,16 +13,15 @@ export component SettingSyncModal inherits Rectangle {
     in property <length> safe-left;
     in property <length> safe-right;
     callback closed();
-    visible: SettingsSync.open;
+    visible: SettingsSync.open || root.open_progress > 0;
     width: 100%; height: 100%;
-    background: Theme.current.scrim_settings;
     property <SettingSyncInfo> info: SettingsSync.rows[SettingsSync.lookup(SettingsSync.selected_key)];
     property <int> action_index: 0;
     property <bool> is_open: SettingsSync.open;
-    // Reset immediately while hidden so every phone opening starts below
-    // the viewport, including quick close/reopen taps.
+    // Phones slide the sheet up; wider windows fade and grow the dialog.
+    // Closing is quicker, and stays drawn until it has finished.
     property <float> open_progress: root.is_open ? 1 : 0;
-    animate open_progress { duration: root.is_open && root.narrow ? Anim.transition_slide : 0ms; easing: ease-out; }
+    animate open_progress { duration: root.is_open ? Anim.transition_slide : Anim.transition_slide * 0.5; easing: ease-out; }
     changed is_open => { if self.is_open { root.action_index = 0; modal_focus.focus(); } }
     function close() { SettingsSync.open = false; root.closed(); }
     function activate() {
@@ -39,8 +38,12 @@ export component SettingSyncModal inherits Rectangle {
             else { reject }
         }
     }
+    Rectangle { width: 100%; height: 100%; background: Theme.current.scrim_settings; opacity: root.open_progress; }
     TouchArea { width: 100%; height: 100%; clicked => { root.close(); } }
     panel := Rectangle {
+        opacity: root.narrow ? 1 : root.open_progress;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: root.narrow ? 1 : 0.94 + 0.06 * root.open_progress;
         x: root.narrow ? root.safe-left : (root.width - self.width) / 2;
         width: Math.max(1px, Math.min(root.width - root.safe-left - root.safe-right, root.narrow ? root.width : 480px));
         height: Math.min(root.height - root.safe-top, content.preferred-height + 40px + root.safe-bottom);
@@ -104,4 +107,6 @@ export component SettingSyncModal inherits Rectangle {
             }
         }
     }
+    // A closing sheet takes no more input.
+    if !root.is_open: TouchArea { width: 100%; height: 100%; clicked => { } }
 }

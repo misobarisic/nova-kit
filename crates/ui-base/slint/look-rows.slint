@@ -6,6 +6,7 @@ import { ScrollView } from "scrollview.slint";
 import { SettingsRow } from "settings-row.slint";
 import { ToggleSwitch, Segmented, MiniSlider, SettingsCard } from "settings-controls.slint";
 import { SettingsGroupLabel, SettingsNote } from "settings-list.slint";
+import { PopupReveal } from "feedback-motion.slint";
 
 // Setting rows in the More menu's look for pages whose rows change a value in
 // place: a switch, a segmented choice, a slider, or a value that opens a short
@@ -321,7 +322,13 @@ export component SettingsValueRow inherits Rectangle {
                 }
                 reject
             }
+            list_reveal := PopupReveal { }
             Rectangle {
+                width: 100%; height: 100%;
+                // Grows out of the current choice, which sits over the row.
+                opacity: list_reveal.value;
+                transform-origin: { x: self.width, y: 6px + (Math.min(Math.max(0, root.current-index), 6) + 0.5) * root.item-h };
+                transform-scale: 0.92 + 0.08 * list_reveal.value;
                 background: Theme.current.popup;
                 border-radius: Cinema.r-lg;
                 border-width: 1px;

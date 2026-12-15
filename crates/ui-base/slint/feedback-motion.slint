@@ -1,5 +1,19 @@
 import { Anim } from "@NovaUiShared";
 
+// Opening motion for the content of a PopupWindow, which is created afresh on
+// every show(): `value` runs 0 to 1 once. The first target waits a tick so the
+// hidden state is drawn first.
+export component PopupReveal inherits Rectangle {
+    width: 0px; height: 0px; visible: false;
+    private property <bool> motion: Anim.transition_fade > 0ms;
+    private property <bool> armed: false;
+    private property <float> progress: root.armed ? 1 : 0;
+    animate progress { duration: Anim.transition_fade * 0.7; easing: cubic-bezier(0.2, 0.85, 0.3, 1); }
+    out property <float> value: root.motion ? root.progress : 1;
+    init => { arm.start(); }
+    arm := Timer { interval: 1ms; running: false; triggered => { self.stop(); root.armed = true; } }
+}
+
 // A zero-sized animation driver: controls keep their hitboxes and layout
 // unchanged, and callers can gate selection and hover independently.
 export component FeedbackProgress inherits Rectangle {

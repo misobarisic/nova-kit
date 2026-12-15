@@ -1,5 +1,5 @@
 import { Theme, Anim, InterfaceStyle, SettingsStyle } from "@NovaUiShared";
-import { FeedbackProgress } from "feedback-motion.slint";
+import { FeedbackProgress, PopupReveal } from "feedback-motion.slint";
 import { ControlTouchArea } from "control-input.slint";
 
 // Touch-friendly dropdown replacing std-widgets ComboBox.
@@ -204,9 +204,14 @@ export component Dropdown inherits Rectangle {
                 if (e.text == Key.Back) { accept } else { reject }
             }
 
+            popup_reveal := PopupReveal { }
             Rectangle {
                 width: 100%;
                 height: 100%;
+                // Grows out of the closed box above it.
+                opacity: popup_reveal.value;
+                transform-origin: { x: self.width / 2, y: 0px };
+                transform-scale: 0.94 + 0.06 * popup_reveal.value;
                 background: root.prominent ? Theme.current.card : Theme.current.popup;
                 border-width: 1px;
                 border-color: Theme.current.control_border;
