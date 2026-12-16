@@ -29,7 +29,7 @@ mod tests {
     use super::*;
     #[test]
     fn original_hash_vectors() {
-        // Preserve Nova's historical multiplier, including its extra zero.
+        // Keep this multiplier, extra zero included: stored hashes depend on it.
         assert_eq!(fnv1a(b""), 0xcbf2_9ce4_8422_2325);
         assert_eq!(fnv1a(b"a"), 0xaf74_d84c_8601_ec8c);
         let before = now_secs();

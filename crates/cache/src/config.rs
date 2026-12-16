@@ -1,4 +1,4 @@
-//! Image-only settings/runtime adapters extracted from Nova b69a1e5765ecc65ac3b00acdfe2f16e2f46a5dda.
+//! Image-only settings and runtime adapters.
 use serde::{Deserialize, Serialize};
 use std::{
     path::PathBuf,

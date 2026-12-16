@@ -2,9 +2,6 @@
 
 Shared Rust crates for the Nova applications, under GPL-3.0-or-later.
 
-See the [shared sync architecture](SYNC-PLAN.md) for the ownership boundary and
-consumer integration contracts.
-
 | Package | Responsibility |
 | --- | --- |
 | `nova-sync` | HLC record engine, durable snapshots, authenticated pairing/membership, package transport and optional Nova playback/progress policies |
@@ -13,18 +10,15 @@ consumer integration contracts.
 | `addons` | Stremio addon URL builders, protocol types and response parsing, with an optional blocking HTTP client |
 | `nova-download` | Existing download jobs, HTTP resume, finite HLS bundles, cancellation, filesystem capacity and offline budgeting |
 | `nova-ui-base` | Slint source components, the Cinema theme (palette, design tokens, accent and card/button style presets) and associated assets |
-| `nova-cache` | Nova's processed image variants, decoded LRU, atomic encoded-page cache, batched usage index and incremental grouped eviction |
+| `nova-cache` | Processed image variants, decoded LRU, atomic encoded-page cache, batched usage index and incremental grouped eviction |
 | `nova-image` | Shared bounded AVIF/JPEG XL still codecs and incremental JPEG XL previews, shared by Nova and Reader |
 | `nova-net` | Public-address filter, the Android bundled-root TLS configuration, the HTTPS-only redirect policy and capped body reads |
 | `nova-backup` | The portable backup ZIP/JSON container: manifest, limits, checksums and strict decoding behind an application `Schema` |
 | `nova-update` | The in-app updater: GitHub release checks, the per-device file choice, SHA-256-verified downloads, the Android installer handoff, the Windows portable-zip swap and the AppImage replace, behind an application `Host` |
 | `nova-android` | Android JNI glue: the retained Application context, class lookup, headless bootstrap, exception clearing, the download foreground service state machine and its rendered Java source, and the pending-request slot |
 
-Storage was extracted from Nova commit
-`7a0cb47d0977fdb64601af4f37a6e7d53b6f5e45`. Addons, downloads and UI components
-come from `7c317b76fb468938101c6ed1190876212df9e30d`. The addon/download Rust
-implementations and public models are unchanged. Download jobs retain their
-existing media/episode fields; this extraction does not generalize their schema.
+Download jobs keep their media/episode fields; the download schema is not
+generalized.
 
 ## Storage
 
@@ -91,17 +85,15 @@ when the host's `SettingsHighlight` global is enabled (`host-globals.slint` ship
 a disabled one). `SettingsBackButton` answers the assistive-technology default
 action.
 
-App pages, navigation routing, domain models and Settings bridges remain in Nova.
-Its old component paths are compatibility imports.
-The shared `cache-settings-controls.slint` now contains Nova's actual numeric
-and cache controls; app-specific settings rows, search highlighting and
-persistence bridges remain application adapters.
+App pages, navigation routing, domain models and Settings bridges stay in
+each application. The shared `cache-settings-controls.slint` contains the
+numeric and cache controls; app-specific settings rows, search highlighting
+and persistence bridges remain application adapters.
 
 ## Image and chapter caches
 
-`nova-cache` relocates the actual image cache from Nova revision
-`b69a1e5765ecc65ac3b00acdfe2f16e2f46a5dda`; its original behavior tests and
-file format move with it. See [provenance and adapter changes](crates/cache/PROVENANCE.md).
+Recipe key strings, FNV filename hashes, metadata and encoded image contents
+are an on-disk format: keep them compatible with existing cache files.
 Applications install paths/transport with `config::configure` and publish only
 the image-related `config::CacheSettings` subset. Profile and video settings
 remain app-owned. Existing processed-poster functions retain their names.
@@ -128,9 +120,9 @@ The image cache also supports AVIF through `nova-image`. JPEG/WebP recipe keys
 and their quality setting are unchanged; AVIF has its own quality default of
 85. The codec exposes caller-bounded `inspect_avif`, `decode_avif` and
 `encode_avif`, preserves native dimensions and alpha, and rejects unsupported
-animation/transforms/bit depths. It uses Reader's actual scalar portable decoder
-and encoder code, with the complete BSD-licensed patched decoder vendored once
-in Kit. See [codec provenance](crates/image/PROVENANCE.md). Existing files are
+animation/transforms/bit depths. It uses a scalar portable decoder and encoder,
+with the complete BSD-licensed patched decoder vendored once in Kit. See
+[the codec notes](crates/image/CODECS.md). Existing files are
 not reencoded merely by choosing AVIF; explicit maintenance remains app-owned.
 
 AVIF encoding is **lossy**, including quality 100. rav1e 0.8.1 does not
@@ -143,7 +135,7 @@ bounded provisional RGBA through an independently throttled `render_preview`.
 Native header geometry stays stable. `validate_complete` is mandatory before
 promoting a preview or committing a file; consumers can then drop this decoder
 and use their existing final display path. `finish` instead returns validated
-native pixels. See [the incremental codec contract](crates/image/PROVENANCE.md#incremental-jpeg-xl)
+native pixels. See [the incremental codec contract](crates/image/CODECS.md#incremental-jpeg-xl)
 for admission, unsupported features and framing/EOF behavior.
 
 `nova-image::is_lossless_input` conservatively identifies PNG and WebP VP8L
@@ -318,7 +310,7 @@ cargo dev-release-run  # optimized build and run
 ```
 
 The ignored config patches the Kit packages. Ordinary Cargo commands and
-CI use the pinned Git dependencies once the extraction is published. No global
+CI use the pinned Git dependencies. No global
 Cargo configuration is needed. Local patches can change Nova's lockfile; keep
 those changes out of commits and restore its Git-based lockfile for normal
 `--locked` CI commands. An initial Git resolution may still need network access.
@@ -327,13 +319,13 @@ those changes out of commits and restore its Git-based lockfile for normal
 ## JPEG XL
 
 `nova-image` exposes `is_jpeg_xl`, `inspect_jxl`, `decode_jxl` and `encode_jxl`.
-Decoding uses Reader's actual jxl-oxide 0.12.6 adapter. Encoding uses jixel 0.5.2,
+Decoding uses jxl-oxide 0.12.6. Encoding uses jixel 0.5.2,
 with explicit `JxlEncoding::Lossless` or `JxlEncoding::Lossy { quality }` (1–100).
 Both are pure Rust and single-threaded; native libjxl and SIMD/experimental encoder
 features are disabled. Lossy alpha stays lossless. Input/output bounds are checked;
 encoder transient working memory is additional, as with AVIF. Decoder still-page
 limits and unsupported metadata/color layouts are documented in
-[codec provenance](crates/image/PROVENANCE.md). `nova-cache` can decode JPEG XL
+[the codec notes](crates/image/CODECS.md). `nova-cache` can decode JPEG XL
 sources and store either JPEG XL mode with an independent quality preference.
 
 
@@ -347,14 +339,28 @@ existing keys. Tests reconstruct the original JPEG byte for byte using jxl-oxide
 
 ## Cross-device sync
 
-`nova-sync` contains Nova's actual engine and tests, extracted at
-`c035d61af9b57e34b997b44e53a379652bf5654a`; see
-[provenance and compatibility boundaries](crates/sync/PROVENANCE.md).
-Nova's default features preserve its existing wire/storage behavior, watch
-registers and remote playback API. Reader uses `default-features = false`, then
+Wire structs, record keys, storage schema, ALPNs and the `NV1` invite encoding
+are compatibility boundaries: postcard is not self-describing, so a wire change
+needs a protocol version bump. The `playback` and `nova-progress` default
+features keep Nova's wire/storage behavior, watch registers and remote playback
+API; without them the engine does not depend on `nova-playback-api` or compile
+the progress schema. Reader uses `default-features = false`, then
 calls `configure_protocol(ProtocolConfig::reader())` before identity/store access
 and `configure_record_policy` before record access. Reader tickets use `NR1`
 and every Reader protocol uses the `nova-reader/` namespace. Namespace selection
 is immutable; unrelated app records cannot enter through Nova pairing tickets
 or ALPN negotiation. App adapters own domain identity, materialization, validation
 and installation consent; shared package transport never grants install consent.
+
+| Owner | Code and behavior |
+| --- | --- |
+| Kit `nova-sync` | Hybrid logical clocks, versioned records, tombstones, durable snapshots/baselines, delta exchange, authenticated peer membership/removal, invitations and confirmation codes, transfer status, retry/cadence and foreground/background engine ownership |
+| Kit UI source components | Device/name/status controls, enable switch, sync-now action, auto-sync settings, local discovery, invite creation/join/cancel, pairing approval, peer list/removal and generic record inspector |
+| Nova adapter | Movie/episode identities, watched/unwatched action registers, episode aliases, video remote control, profile directory and Nova-specific settings/materialization |
+| Reader adapter | Source-local series/chapter/page identities, library/categories, chapter reading progress/completion/history/bookmarks, reader settings and source package policy |
+| App platform layer | Storage directory, clipboard, QR scanner, lifecycle notifications and Android JobScheduler entry points |
+
+Applications keep independent storage directories and one identity/engine
+owner per process. Run `cargo test -p nova-sync --locked`, the same with
+`--no-default-features`, and
+`cargo clippy -p nova-sync --all-targets --locked -- -D warnings`.

@@ -1,4 +1,4 @@
-# Host tooling extracted from Nova b69a1e5765ecc65ac3b00acdfe2f16e2f46a5dda.
+# Host tooling for building and testing Kit.
 # Keep flake.lock aligned with the consuming applications' tested input pins.
 {
   inputs = {

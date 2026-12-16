@@ -1,4 +1,4 @@
-//! Full-resolution encoded entries using Nova's actual variant, publication and
+//! Full-resolution encoded entries using the cache's variant, publication and
 //! incremental-GC primitives. Applications own image admission and transforms.
 use super::*;
 

@@ -1,7 +1,6 @@
 //! One recipe-keyed decoded LRU and processed disk-variant pipeline on all platforms.
 //! Downloads and source decodes are transient; only bounded, processed pixels enter
 //! the cache. Transport is supplied by the application, independent of this core.
-//! Relocated from Nova b69a1e5765ecc65ac3b00acdfe2f16e2f46a5dda; see PROVENANCE.md.
 use crate::config as nova_config;
 pub use config::{CacheImageFormat, CacheSettings};
 use config::{active_cache_settings, fnv1a, image_settings_revision, poster_cache_dir};
@@ -636,7 +635,7 @@ fn process_source_with(
     })
 }
 
-/// Nova's original owned Triangle resize, for app-supplied bounded codecs.
+/// Owned Triangle resize, for app-supplied bounded codecs.
 /// None preserves the input, no upscaling occurs, and zero is invalid.
 pub fn fit_rgba(source: image::RgbaImage, max_side: Option<u32>) -> Option<image::RgbaImage> {
     fit_source(image::DynamicImage::ImageRgba8(source), max_side)

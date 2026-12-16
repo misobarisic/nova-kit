@@ -144,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn nova_v1_ticket_matches_pre_extraction_fixture() {
+    fn nova_v1_ticket_matches_fixture() {
         // RFC 8032 public key and fixed secret encoded by the original codec.
         let bytes =
             crate::hex_decode("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")

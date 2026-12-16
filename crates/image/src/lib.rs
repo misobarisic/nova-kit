@@ -1,5 +1,5 @@
 //! Shared bounded AVIF and JPEG XL still-image codecs, without native codecs.
-//! See PROVENANCE.md and AVIF-NOTICE.txt for source and BSD attribution.
+//! See CODECS.md for the codec contracts and AVIF-NOTICE.txt for BSD attribution.
 mod avif;
 pub use avif::{decode as decode_avif, inspect as inspect_avif};
 mod jxl;
@@ -49,11 +49,11 @@ pub struct PageDimensions {
     pub height: u32,
 }
 
-/// Reader's actual 8-bit lossy encoder settings, including alpha quality 100.
+/// 8-bit lossy encoder settings, including alpha quality 100.
 /// Even quality 100 is not lossless: rav1e does not implement lossless AV1,
 /// and the RGB-to-YCbCr conversion can also change samples.
 /// Limits admit the input RGBA and encoded output; ravif's transient working
-/// memory is additional, as in the original Reader implementation.
+/// memory is additional.
 pub fn encode_avif(
     width: u32,
     height: u32,
