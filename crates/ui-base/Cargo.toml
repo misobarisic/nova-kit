@@ -14,5 +14,5 @@ serde = ["dep:serde"]
 serde = { version = "1", features = ["derive"], optional = true }
 
 [dev-dependencies]
-slint-build = "=1.18.0"
+slint-build = "=1.19.1"
 tempfile = "3"
