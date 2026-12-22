@@ -13,6 +13,7 @@ pub mod context;
 pub mod frame_rate;
 pub mod java;
 pub mod job;
+pub mod libcxx;
 pub mod notify;
 pub mod service;
 pub mod slot;
