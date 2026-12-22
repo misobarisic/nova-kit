@@ -1,0 +1,188 @@
+package @PACKAGE@;
+
+import android.Manifest;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.util.Log;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+
+/**
+ * One notification per key, in one channel. Posting a key again replaces its
+ * notification, and tapping or dismissing it tells Rust which receipt the user
+ * has seen. What key, target and receipt mean is up to the application.
+ */
+public final class @PREFIX@@TOPIC@Notifications {
+    private static final String TAG = "@PREFIX@@TOPIC@";
+    private static final String ID = "@ID@";
+    private static final String CHANNEL = "@CHANNEL_ID@";
+    private static final int REQUEST = @REQUEST@;
+    private static final String KEY = ID + ".key";
+    private static final String TARGET = ID + ".target";
+    private static final String RECEIPT = ID + ".receipt";
+    /**
+     * The launcher Activity is exported, so any app could start it with these
+     * extras. Taps carry a per-install random token that only this app's own
+     * immutable PendingIntents know.
+     */
+    private static final String TOKEN = ID + ".token";
+    /** Key and target of a tap Rust has not collected yet. */
+    private static String[] pendingTap;
+
+    // The dismiss receiver may run in a process without a NativeActivity.
+    static { System.loadLibrary("@LIBRARY@"); }
+
+    private @PREFIX@@TOPIC@Notifications() {}
+
+    /**
+     * For the moment the user turns notifications on: whether they will show.
+     * Android 13+ needs a permission; without it this asks for it (in the
+     * resumed Activity) and returns false, so the user turns them on again.
+     */
+    public static boolean enable(Context context) {
+        if (!permitted(context)) {
+            @PREFIX@Activity.requestNotificationPermission(REQUEST);
+            return false;
+        }
+        return allowed(context);
+    }
+
+    /** Whether a notification posted now would show. Never asks. */
+    public static boolean allowed(Context context) {
+        if (!permitted(context)) return false;
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null || !manager.areNotificationsEnabled()) return false;
+        NotificationChannel channel = manager.getNotificationChannel(CHANNEL);
+        return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
+    private static boolean permitted(Context context) {
+        return Build.VERSION.SDK_INT < 33
+                || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /**
+     * Post the notification of {@code key}, or replace it. {@code alert} false
+     * makes no sound, also when the user had dismissed the previous one.
+     */
+    public static boolean post(Context context, String key, String channelName, String title,
+            String body, boolean alert, String target, String receipt) {
+        if (!permitted(context)) return false;
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null) return false;
+        // Creating an existing channel only renames it; the user's own
+        // settings for it stay.
+        manager.createNotificationChannel(new NotificationChannel(
+                CHANNEL, channelName, NotificationManager.IMPORTANCE_DEFAULT));
+        int id = id(key);
+        Intent opened = new Intent(context, @PREFIX@Activity.class)
+                .setAction(ID + "." + key)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(KEY, key).putExtra(TARGET, target).putExtra(RECEIPT, receipt)
+                .putExtra(TOKEN, tapToken(context));
+        Intent dismissed = new Intent(context, @PREFIX@@TOPIC@DismissReceiver.class)
+                .setAction(ID + ".dismiss." + key)
+                .putExtra(KEY, key).putExtra(RECEIPT, receipt);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        Notification.Builder builder = new Notification.Builder(context, CHANNEL)
+                .setSmallIcon(context.getApplicationInfo().icon)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(new Notification.BigTextStyle().bigText(body))
+                .setContentIntent(PendingIntent.getActivity(context, id, opened, flags))
+                .setDeleteIntent(PendingIntent.getBroadcast(context, id, dismissed, flags))
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(!alert);
+        // API 26+: group alert suppression mutes a newly reposted correction
+        // even when the old notification was already dismissed. Channel sound
+        // overrides setSound(null), so only-alert-once alone is insufficient.
+        if (!alert) {
+            builder.setGroup("@THREAD@-silent")
+                    .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+                    .setSound(null)
+                    .setVibrate(null);
+        }
+        manager.notify(key, id, builder.build());
+        return true;
+    }
+
+    /** Take the notification of {@code key} away. Not a dismissal by the user. */
+    public static void remove(Context context, String key) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager != null) manager.cancel(key, id(key));
+    }
+
+    private static int id(String key) {
+        return (REQUEST << 24) ^ key.hashCode();
+    }
+
+    /**
+     * For the launcher Activity's onCreate and onNewIntent. {@code restored}:
+     * the Activity is being recreated (saved state). Then, and on a relaunch
+     * from Recents after process death, Android redelivers the original launch
+     * intent, extras included; that tap was handled. Each tap counts once.
+     */
+    public static synchronized void captureTap(Context context, Intent intent, boolean restored) {
+        if (intent == null || !intent.hasExtra(TARGET)) return;
+        String key = intent.getStringExtra(KEY);
+        String target = intent.getStringExtra(TARGET);
+        String token = intent.getStringExtra(TOKEN);
+        intent.removeExtra(TARGET);
+        intent.removeExtra(TOKEN);
+        boolean replayed = restored
+                || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        if (replayed || key == null || target == null || token == null
+                || !MessageDigest.isEqual(bytes(token), bytes(tapToken(context)))) return;
+        pendingTap = new String[] { key, target };
+        new Thread(() -> acknowledge(context, intent), "@THREAD@-open").start();
+    }
+
+    /** {key, target} of the last tap, once, or null. */
+    public static synchronized String[] consumeTap() {
+        String[] tap = pendingTap;
+        pendingTap = null;
+        return tap;
+    }
+
+    private static byte[] bytes(String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static synchronized String tapToken(Context context) {
+        SharedPreferences preferences =
+                context.getApplicationContext().getSharedPreferences(ID, Context.MODE_PRIVATE);
+        String token = preferences.getString("tap_token", null);
+        if (token == null) {
+            byte[] random = new byte[16];
+            new SecureRandom().nextBytes(random);
+            StringBuilder hex = new StringBuilder();
+            for (byte value : random) hex.append(String.format("%02x", value));
+            token = hex.toString();
+            preferences.edit().putString("tap_token", token).commit();
+        }
+        return token;
+    }
+
+    /** The user has seen this receipt. Storage work: not on the main thread. */
+    static void acknowledge(Context context, Intent intent) {
+        String key = intent.getStringExtra(KEY);
+        String receipt = intent.getStringExtra(RECEIPT);
+        if (key == null || receipt == null) return;
+        try {
+            nativeAcknowledge(context, key, receipt);
+        } catch (Throwable error) {
+            Log.e(TAG, "cannot record the acknowledgement", error);
+        }
+    }
+
+    private static native void nativeAcknowledge(Context context, String key, String receipt);
+}

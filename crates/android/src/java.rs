@@ -29,6 +29,92 @@ const UPDATE_INSTALLER: &str = include_str!("../templates/UpdateInstaller.java.i
 const UPDATE_PROVIDER: &str = include_str!("../templates/UpdateProvider.java.in");
 const QR_SCANNER: &str = include_str!("../templates/QrScanActivity.java.in");
 const SYNC_JOB: &str = include_str!("../templates/SyncJobService.java.in");
+const PERIODIC_JOB: &str = include_str!("../templates/PeriodicJobService.java.in");
+const NOTIFICATIONS: &str = include_str!("../templates/Notifications.java.in");
+const DISMISS_RECEIVER: &str = include_str!("../templates/DismissReceiver.java.in");
+
+/// What differs between two periodic jobs that notify the user, such as
+/// Nova's release reminders. The rendered classes are
+/// `{prefix}{topic}JobService`, `{prefix}{topic}Notifications` and
+/// `{prefix}{topic}DismissReceiver`; [`job`](crate::job) and
+/// [`notify`](crate::notify) drive them.
+///
+/// Android remembers the job by class and [`job_id`](Self::job_id), and the
+/// user's notification settings by [`channel_id`](Self::channel_id): changing
+/// one of them in a released application loses what it stands for.
+#[derive(Clone, Copy, Debug)]
+pub struct Topic<'a> {
+    pub names: Names<'a>,
+    /// Native library to load, for example `nova`.
+    pub library: &'a str,
+    /// Middle part of the class names, for example `Release`.
+    pub topic: &'a str,
+    /// Prefix of intent actions and extras and name of the preferences file
+    /// with the tap token, for example `nova.release`. With dashes, also the
+    /// prefix of worker thread names.
+    pub id: &'a str,
+    /// Notification channel ID.
+    pub channel_id: &'a str,
+    /// JobScheduler ID, unique within the application (sync uses 0x52).
+    pub job_id: u32,
+    /// Request code of the notification permission and high byte of the
+    /// notification IDs, unique within the application (downloads use 0x53).
+    pub request: u8,
+}
+
+impl Topic<'_> {
+    /// File name of the periodic job service.
+    pub fn job_service_file(&self) -> String {
+        format!("{}{}JobService.java", self.names.prefix, self.topic)
+    }
+
+    /// Source of the periodic job service. The manifest declares it with
+    /// `android.permission.BIND_JOB_SERVICE`, and the application holds
+    /// `RECEIVE_BOOT_COMPLETED` for persisted jobs.
+    pub fn job_service(&self) -> String {
+        self.render(PERIODIC_JOB)
+    }
+
+    /// File name of the notifications helper.
+    pub fn notifications_file(&self) -> String {
+        format!("{}{}Notifications.java", self.names.prefix, self.topic)
+    }
+
+    /// Source of the notifications helper. `{prefix}Activity` provides
+    /// `requestNotificationPermission(int)` and passes its intents to
+    /// `captureTap`; the application holds `POST_NOTIFICATIONS`.
+    pub fn notifications(&self) -> String {
+        self.render(NOTIFICATIONS)
+    }
+
+    /// File name of the receiver of dismissed notifications.
+    pub fn dismiss_receiver_file(&self) -> String {
+        format!("{}{}DismissReceiver.java", self.names.prefix, self.topic)
+    }
+
+    /// Source of the receiver of dismissed notifications. The manifest
+    /// declares it, not exported.
+    pub fn dismiss_receiver(&self) -> String {
+        self.render(DISMISS_RECEIVER)
+    }
+
+    fn render(&self, template: &str) -> String {
+        fill(
+            template,
+            &[
+                ("@PACKAGE@", self.names.package),
+                ("@PREFIX@", self.names.prefix),
+                ("@LIBRARY@", self.library),
+                ("@TOPIC@", self.topic),
+                ("@ID@", self.id),
+                ("@THREAD@", &self.id.replace('.', "-")),
+                ("@CHANNEL_ID@", self.channel_id),
+                ("@JOB_ID@", &format!("{:#x}", self.job_id)),
+                ("@REQUEST@", &format!("{:#x}", self.request)),
+            ],
+        )
+    }
+}
 
 impl Names<'_> {
     /// File name of the rendered download service.
@@ -262,6 +348,52 @@ mod tests {
             ["Java_a_b_1c_D_e_1f"]
         );
         assert!(native_symbols(&NAMES.background_service()).is_empty());
+    }
+
+    const TOPIC: Topic = Topic {
+        names: NAMES,
+        library: "example_app",
+        topic: "News",
+        id: "example.news",
+        channel_id: "example-news-v1",
+        job_id: 0x55,
+        request: 0x54,
+    };
+
+    #[test]
+    fn a_topic_renders_its_job_notifications_and_receiver() {
+        let job = TOPIC.job_service();
+        let notifications = TOPIC.notifications();
+        let receiver = TOPIC.dismiss_receiver();
+        for source in [&job, &notifications, &receiver] {
+            assert!(!has_placeholder(source));
+            assert!(source.starts_with("package dev.example.app;\n"));
+        }
+        assert!(job.contains("public final class ExampleNewsJobService extends JobService {"));
+        assert!(job.contains("JOB_ID = 0x55;"));
+        assert!(notifications.contains("ExampleActivity.requestNotificationPermission(REQUEST)"));
+        assert!(notifications.contains("REQUEST = 0x54;"));
+        assert!(notifications.contains("CHANNEL = \"example-news-v1\";"));
+        assert!(notifications.contains("setGroup(\"example-news-silent\")"));
+        assert!(receiver.contains("ExampleNewsNotifications.acknowledge(context, intent);"));
+        assert_eq!(TOPIC.job_service_file(), "ExampleNewsJobService.java");
+        assert_eq!(TOPIC.notifications_file(), "ExampleNewsNotifications.java");
+        assert_eq!(
+            TOPIC.dismiss_receiver_file(),
+            "ExampleNewsDismissReceiver.java"
+        );
+        assert_eq!(
+            native_symbols(&job),
+            [
+                "Java_dev_example_app_ExampleNewsJobService_nativePrepare",
+                "Java_dev_example_app_ExampleNewsJobService_nativeCancel",
+                "Java_dev_example_app_ExampleNewsJobService_nativeRun",
+            ]
+        );
+        assert_eq!(
+            native_symbols(&notifications),
+            ["Java_dev_example_app_ExampleNewsNotifications_nativeAcknowledge"]
+        );
     }
 
     #[test]

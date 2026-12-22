@@ -1,0 +1,125 @@
+package @PACKAGE@;
+
+import android.app.job.JobInfo;
+import android.app.job.JobParameters;
+import android.app.job.JobScheduler;
+import android.app.job.JobService;
+import android.content.ComponentName;
+import android.content.Context;
+import android.util.Log;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * A periodic check that also runs without an Activity, after a reboot and after
+ * process death: persisted opportunistic scheduling, no exact alarm and no
+ * foreground-service start. When to do what is decided in Rust on each pass, so
+ * boot, daylight saving and time zone changes leave no stale wall-clock alarm.
+ *
+ * Native calls get this Service as their Context: a job-only process has to
+ * initialize paths and storage from it.
+ */
+public final class @PREFIX@@TOPIC@JobService extends JobService {
+    private static final String TAG = "@PREFIX@@TOPIC@Job";
+    private static final int JOB_ID = @JOB_ID@;
+    private static final AtomicBoolean running = new AtomicBoolean(false);
+    private final AtomicBoolean stopped = new AtomicBoolean(false);
+
+    // A job-only process start has no NativeActivity to load the library.
+    static { System.loadLibrary("@LIBRARY@"); }
+
+    /**
+     * Schedule the job, or keep it when it is already scheduled like this.
+     * {@code network} is a JobInfo.NETWORK_TYPE_* value (0 none, 1 any,
+     * 2 unmetered). Android runs it at most every 15 minutes.
+     */
+    public static boolean schedule(Context context, long intervalMs, int network, boolean charging) {
+        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+        if (scheduler == null) return false;
+        ComponentName component = new ComponentName(context, @PREFIX@@TOPIC@JobService.class);
+        JobInfo existing = scheduler.getPendingJob(JOB_ID);
+        if (existing != null && !existing.getService().equals(component)) {
+            Log.e(TAG, "job ID belongs to another component; refusing replacement");
+            return false;
+        }
+        JobInfo job = new JobInfo.Builder(JOB_ID, component)
+                .setPeriodic(intervalMs)
+                .setRequiredNetworkType(network)
+                .setRequiresCharging(charging)
+                .setPersisted(true)
+                .build();
+        // Replacing even an identical job resets its schedule and stops a
+        // running pass, and callers schedule at every start.
+        if (sameSchedule(existing, job)) return true;
+        if (scheduler.schedule(job) == JobScheduler.RESULT_SUCCESS) return true;
+        Log.e(TAG, "could not schedule");
+        return false;
+    }
+
+    // The basic network type is all this job ever sets. JobInfo.equals is no
+    // use: JobScheduler may annotate the stored NetworkRequest with our UID.
+    @SuppressWarnings("deprecation")
+    private static boolean sameSchedule(JobInfo existing, JobInfo requested) {
+        return existing != null
+                && existing.isPeriodic()
+                && existing.getIntervalMillis() == requested.getIntervalMillis()
+                && existing.getNetworkType() == requested.getNetworkType()
+                && existing.isRequireCharging() == requested.isRequireCharging()
+                && existing.isPersisted();
+    }
+
+    public static void cancel(Context context) {
+        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+        if (scheduler == null) return;
+        JobInfo existing = scheduler.getPendingJob(JOB_ID);
+        ComponentName component = new ComponentName(context, @PREFIX@@TOPIC@JobService.class);
+        if (existing != null && existing.getService().equals(component)) scheduler.cancel(JOB_ID);
+    }
+
+    @Override
+    public boolean onStartJob(JobParameters params) {
+        if (!running.compareAndSet(false, true)) return false;
+        stopped.set(false);
+        try {
+            nativePrepare();
+            // Never block the main thread: run the pass on a worker and finish
+            // the job when it returns.
+            new Thread(() -> pass(params), "@THREAD@-job").start();
+        } catch (Throwable error) {
+            running.set(false);
+            Log.e(TAG, "cannot start", error);
+            return false;
+        }
+        return true;
+    }
+
+    private void pass(JobParameters params) {
+        try {
+            Log.i(TAG, "pass: " + nativeRun());
+        } catch (Throwable error) {
+            // A failed pass must not crash the process; the next one is due anyway.
+            Log.e(TAG, "pass failed", error);
+        } finally {
+            try {
+                if (!stopped.getAndSet(true)) jobFinished(params, false);
+            } catch (Throwable error) {
+                Log.e(TAG, "cannot finish", error);
+            } finally {
+                running.set(false);
+            }
+        }
+    }
+
+    @Override
+    public boolean onStopJob(JobParameters params) {
+        stopped.set(true);
+        nativeCancel();
+        // The system stopped us (constraints changed, time is up): reschedule.
+        return true;
+    }
+
+    /** On the main thread, before the worker starts. */
+    private native void nativePrepare();
+    private native void nativeCancel();
+    /** One bounded pass; returns a short summary for logcat. */
+    private native String nativeRun();
+}

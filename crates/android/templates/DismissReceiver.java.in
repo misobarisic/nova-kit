@@ -1,0 +1,23 @@
+package @PACKAGE@;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+
+/**
+ * Notification dismissal is a bounded durable acknowledgement, including after
+ * process death. It never opens an Activity or starts a service.
+ */
+public final class @PREFIX@@TOPIC@DismissReceiver extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        PendingResult result = goAsync();
+        new Thread(() -> {
+            try {
+                @PREFIX@@TOPIC@Notifications.acknowledge(context, intent);
+            } finally {
+                result.finish();
+            }
+        }, "@THREAD@-dismiss").start();
+    }
+}
