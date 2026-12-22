@@ -9,6 +9,7 @@ import { MenuSheet } from "@NovaUiBase/menusheet.slint";
 import { MenuItem } from "@NovaUiBase/menu-item.slint";
 import { ChoiceDialog } from "@NovaUiBase/choice-dialog.slint";
 import { ActionDialog } from "@NovaUiBase/action-dialog.slint";
+import { PagerGlide } from "@NovaUiBase/pager-glide.slint";
 import { ScrollView } from "@NovaUiBase/scrollview.slint";
 import { SearchField } from "@NovaUiBase/searchfield.slint";
 import { PillButton, ToggleSwitch, AddonIconButton, AddonRowCard, MiniSlider, Segmented, SectionHeader, ValueBox, SettingsLink, SettingsCard, SettingsBackButton, SettingsHeader, SettingsInput } from "@NovaUiBase/settings-controls.slint";
@@ -19,6 +20,7 @@ export component ComponentsSmoke inherits Window {
     VerticalLayout {
         PillButton { label: "Save"; }
         ToggleSwitch {}
+        PagerGlide { stride: 422px; gap: 32px; }
         Dropdown { model: ["One", "Two"]; }
         SearchField {}
         MiniSlider {}

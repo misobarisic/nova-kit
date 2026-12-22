@@ -1,0 +1,79 @@
+// What a swiped page does once the finger lifts, as in Android's own pagers
+// (Compose's default, which Mihon uses): a critically damped spring that starts
+// on the next frame at the finger's speed, so nothing stops or jumps.
+//
+// The host adds `offset` to its page and calls `release`. When the page being
+// left is off the screen (less than `gap` to go) `landed` asks the host to make
+// the neighbour the current page in the same turn; the rest of the glide then
+// carries on from the new page.
+export component PagerGlide inherits Rectangle {
+    // Off: a released page is in place at once.
+    in property <bool> motion: true;
+    // From one page's place to the next one's, and the space between the two.
+    in property <length> stride;
+    in property <length> gap;
+    // The way being gone: 1 next, -1 previous, 0 back or already landed.
+    out property <int> direction: 0;
+    out property <bool> running: false;
+    out property <length> offset: !root.running ? 0px : root.left - root.direction * root.stride;
+    callback landed(int);
+
+    width: 0px;
+    height: 0px;
+    visible: false;
+
+    // Compose's StiffnessMediumLow (400) as an angular speed, per ms.
+    private property <float> pace: 0.02;
+    private property <length> from: 0px;
+    private property <float> speed: 0;
+    private property <duration> started: 0ms;
+    // Still to go; it stops at its place instead of passing it.
+    private property <length> left: root.running ? root.spring((animation-tick() - root.started) / 1ms) : 0px;
+    pure function spring(ms: float) -> length {
+        let start = root.from / 1px;
+        let at = (start + (root.speed + root.pace * start) * ms) * Math.exp(-root.pace * ms);
+        return (start < 0 ? Math.min(0, at) : Math.max(0, at)) * 1px;
+    }
+
+    private property <bool> arriving: root.running && root.direction != 0 && Math.abs(root.left) < root.gap;
+    changed arriving => { if root.arriving { root.land(); } }
+    private property <bool> resting: root.running && root.direction == 0 && Math.abs(root.left) < 0.25px;
+    changed resting => { if root.resting { root.running = false; } }
+
+    // Lands now, wherever the page is; the glide carries on.
+    public function land() {
+        let way = root.direction;
+        if way == 0 { return; }
+        root.direction = 0;
+        root.landed(way);
+    }
+
+    // The page is `at` from its place and moves at `velocity` (px per ms, both
+    // positive to the right); it goes on to the page `way` names, or back.
+    public function release(way: int, at: length, velocity: float) {
+        root.direction = way;
+        if !root.motion || root.reduced() {
+            root.running = false;
+            root.land();
+            return;
+        }
+        root.from = at + way * root.stride;
+        root.speed = Math.clamp(velocity, -8, 8);
+        root.started = animation-tick();
+        root.running = true;
+    }
+
+    // The system's "remove animations" makes every `animate` instant but is not
+    // readable from here, so ask one.
+    private property <bool> probing: false;
+    private property <float> probe: 0;
+    animate probe { duration: root.probing ? 1s : 0ms; }
+    function reduced() -> bool {
+        root.probing = true;
+        root.probe = 1;
+        let instant = root.probe > 0.5;
+        root.probing = false;
+        root.probe = 0;
+        return instant;
+    }
+}
