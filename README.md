@@ -222,6 +222,14 @@ scan request whose answer arrives on a foreign thread.
 `android/java` from a fixed directory, so each application keeps the rendered
 file and checks in a test that it equals the rendering.
 
+It also renders the camera scanner for pairing invites (`QrScanActivity`) and
+the periodic background sync (`{Prefix}SyncJobService`), which load the
+application's native library and call back into it. JNI derives those function
+names from the package and the class, so every application exports its own;
+`java::native_symbols` lists the names a rendered class needs, for a test that
+finds a missing one before a device does. The manifest entries stay in each
+application too.
+
 Everything but `context` builds on every host and is tested there. The JNI
 code is exercised against a real JVM with a few stand-ins for the Android
 framework: `cargo test -p nova-android --features invocation --test jvm` (needs a
