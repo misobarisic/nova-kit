@@ -6,10 +6,12 @@
 //! parts are in [`context`], behind the `jni` feature that the applications
 //! enable for Android. The decisions around them ([`service`], [`slot`],
 //! [`frame_rate`]) and the Java sources ([`java`]) build on every host. So do
-//! [`job`] and [`notify`], whose calls do nothing where there is no Android.
+//! [`job`], [`notify`] and [`documents`], whose calls do nothing where there is
+//! no Android.
 
 #[cfg(feature = "jni")]
 pub mod context;
+pub mod documents;
 pub mod frame_rate;
 pub mod java;
 pub mod job;

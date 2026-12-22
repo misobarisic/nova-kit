@@ -15,7 +15,7 @@ Shared Rust crates for the Nova applications, under GPL-3.0-or-later.
 | `nova-net` | Public-address filter, the Android bundled-root TLS configuration, the HTTPS-only redirect policy and capped body reads |
 | `nova-backup` | The portable backup ZIP/JSON container: manifest, limits, checksums and strict decoding behind an application `Schema` |
 | `nova-update` | The in-app updater: GitHub release checks, the per-device file choice, SHA-256-verified downloads, the Android installer handoff, the Windows portable-zip swap and the AppImage replace, behind an application `Host` |
-| `nova-android` | Android JNI glue: the retained Application context, class lookup, headless bootstrap, exception clearing, the download foreground service state machine, persisted periodic jobs, notifications by key, the pending-request slot, the C++ runtime function 64-bit Skia needs that NDK 26 lacks, and the Java sources rendered for each application |
+| `nova-android` | Android JNI glue: the retained Application context, class lookup, headless bootstrap, exception clearing, the download foreground service state machine, persisted periodic jobs, notifications by key, read-only access to the user's files and folders, the pending-request slot, the C++ runtime function 64-bit Skia needs that NDK 26 lacks, and the Java sources rendered for each application |
 | `nova-diagnostics` | Tracing setup, the saved rotating log with credential redaction, the Android panic hook, why the app last closed, the cold-start timeline and the connectivity probe, behind an application `Product` |
 
 Download jobs keep their media/episode fields; the download schema is not
@@ -274,9 +274,19 @@ dismissals hand the notification's receipt to the application, also after
 process death. What to check, what to say and what a receipt means stay in the
 application. On a desktop build these calls do nothing.
 
+`documents::Documents` reads files that belong to the user and never writes
+one. `java::Names` renders its three classes, which have no native methods:
+`{Prefix}Documents` opens a descriptor, lists one folder of a picked tree and
+lists the videos the system knows; `{Prefix}DocumentPicker` asks for a file, a
+folder or the videos permission while the calling worker thread waits; and
+`{Prefix}OpenActivity` takes "Open with" from other applications, whose intent
+is untrusted: only a `content://` address outside the application and a video
+type pass. A listing that failed or is incomplete says so, since an empty one
+would mean that the files are gone.
+
 Everything but `context` builds on every host and is tested there. The JNI
 code is exercised against a real JVM with a few stand-ins for the Android
-framework, the periodic job and the notifications included: `cargo test -p
+framework, the periodic job, the notifications and the documents included: `cargo test -p
 nova-android --features invocation --test jvm` (needs a JDK and a C compiler).
 
 ## In-app updates

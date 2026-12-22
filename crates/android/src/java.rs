@@ -32,6 +32,9 @@ const SYNC_JOB: &str = include_str!("../templates/SyncJobService.java.in");
 const PERIODIC_JOB: &str = include_str!("../templates/PeriodicJobService.java.in");
 const NOTIFICATIONS: &str = include_str!("../templates/Notifications.java.in");
 const DISMISS_RECEIVER: &str = include_str!("../templates/DismissReceiver.java.in");
+const DOCUMENTS: &str = include_str!("../templates/Documents.java.in");
+const DOCUMENT_PICKER: &str = include_str!("../templates/DocumentPicker.java.in");
+const OPEN_ACTIVITY: &str = include_str!("../templates/OpenActivity.java.in");
 
 /// What differs between two periodic jobs that notify the user, such as
 /// Nova's release reminders. The rendered classes are
@@ -174,6 +177,43 @@ impl Names<'_> {
     /// `RECEIVE_BOOT_COMPLETED` for persisted jobs.
     pub fn sync_job(&self, library: &str) -> String {
         self.render_native(SYNC_JOB, library)
+    }
+
+    /// File name of the bridge to the user's own files.
+    pub fn documents_file(&self) -> String {
+        format!("{}Documents.java", self.prefix)
+    }
+
+    /// Source of `{prefix}Documents`, which [`documents`](crate::documents)
+    /// calls. It needs [`document_picker`](Self::document_picker) beside it. For
+    /// the list of videos the application declares `READ_MEDIA_VIDEO` and, up
+    /// to API 32, `READ_EXTERNAL_STORAGE`.
+    pub fn documents(&self) -> String {
+        render(DOCUMENTS, self)
+    }
+
+    /// File name of the Activity that asks for a file, folder or permission.
+    pub fn document_picker_file(&self) -> String {
+        format!("{}DocumentPicker.java", self.prefix)
+    }
+
+    /// Source of `{prefix}DocumentPicker`. The manifest declares it, not
+    /// exported, and queries `OPEN_DOCUMENT` and `OPEN_DOCUMENT_TREE`.
+    pub fn document_picker(&self) -> String {
+        render(DOCUMENT_PICKER, self)
+    }
+
+    /// File name of the Activity behind "Open with".
+    pub fn open_activity_file(&self) -> String {
+        format!("{}OpenActivity.java", self.prefix)
+    }
+
+    /// Source of `{prefix}OpenActivity`, which passes a video from another
+    /// application to [`documents`](Self::documents) and starts
+    /// `{prefix}Activity`. The manifest exports it with a filter for `VIEW`,
+    /// the scheme `content` and `video/*`.
+    pub fn open_activity(&self) -> String {
+        render(OPEN_ACTIVITY, self)
     }
 
     fn render_native(&self, template: &str, library: &str) -> String {
@@ -394,6 +434,44 @@ mod tests {
             native_symbols(&notifications),
             ["Java_dev_example_app_ExampleNewsNotifications_nativeAcknowledge"]
         );
+    }
+
+    #[test]
+    fn the_document_classes_render_per_application_without_natives() {
+        for (file, source, class) in [
+            (
+                NAMES.documents_file(),
+                NAMES.documents(),
+                "ExampleDocuments",
+            ),
+            (
+                NAMES.document_picker_file(),
+                NAMES.document_picker(),
+                "ExampleDocumentPicker",
+            ),
+            (
+                NAMES.open_activity_file(),
+                NAMES.open_activity(),
+                "ExampleOpenActivity",
+            ),
+        ] {
+            assert!(!has_placeholder(&source));
+            assert!(source.starts_with("package dev.example.app;\n"));
+            assert!(source.contains(&format!("public final class {class} ")));
+            assert_eq!(file, format!("{class}.java"));
+            assert!(native_symbols(&source).is_empty());
+            // The user's files are only read.
+            for writing in [
+                "WRITE",
+                "\"w",
+                "\"rw",
+                "deleteDocument",
+                "renameDocument",
+                ".delete(",
+            ] {
+                assert!(!source.contains(writing), "{file}: {writing}");
+            }
+        }
     }
 
     #[test]

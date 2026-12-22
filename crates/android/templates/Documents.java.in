@@ -1,0 +1,307 @@
+package @PACKAGE@;
+
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.Context;
+import android.content.Intent;
+import android.content.UriPermission;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.util.Log;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+
+/**
+ * Reading files that belong to the user, through the system's document
+ * providers and its list of videos. There is no method that writes.
+ *
+ * nova-android's `documents` module calls these methods from worker threads:
+ * another application answers most of them, and it can take its time. Failures
+ * come back as codes, never as exceptions.
+ */
+public final class @PREFIX@Documents {
+    private static final String TAG = "@PREFIX@Documents";
+
+    private static final int DONE = 0;
+    /** The rows are right, but some are missing. */
+    private static final int INCOMPLETE = 1;
+    private static final int NO_PERMISSION = 2;
+    private static final int NOT_FOUND = 3;
+    private static final int FAILED = 4;
+
+    private static final int MAX_ROWS = 100000;
+    private static final int MAX_ADDRESS = 8192;
+    // Columns since API 29.
+    private static final String VOLUME_NAME = "volume_name";
+    private static final String RELATIVE_PATH = "relative_path";
+    /** The full path; the only column with the folder before API 29. */
+    private static final String DATA = "_data";
+
+    private @PREFIX@Documents() {}
+
+    private static int cause(Exception error) {
+        // The message can hold the name of a file, so only its kind is logged.
+        Log.e(TAG, "not read: " + error.getClass().getSimpleName());
+        if (error instanceof SecurityException) return NO_PERMISSION;
+        if (error instanceof FileNotFoundException) return NOT_FOUND;
+        return FAILED;
+    }
+
+    /** A new descriptor that the caller closes, or a negative code. */
+    public static int open(Context context, String address) {
+        try (ParcelFileDescriptor file = context.getContentResolver()
+                .openFileDescriptor(Uri.parse(address), "r")) {
+            return file == null ? -NOT_FOUND : file.detachFd();
+        } catch (Exception error) {
+            return -cause(error);
+        }
+    }
+
+    /**
+     * {"picked", address, name}, or one word for why not. Read access lasts
+     * until the next file is picked: Android keeps only some hundred grants.
+     */
+    public static String[] pickFile(Context context, String[] types) throws InterruptedException {
+        String[] answer = @PREFIX@DocumentPicker.ask(context, @PREFIX@DocumentPicker.FILE, types);
+        if (answer.length < 2) return answer;
+        try {
+            for (UriPermission held : context.getContentResolver().getPersistedUriPermissions()) {
+                Uri uri = held.getUri();
+                if (!DocumentsContract.isTreeUri(uri) && !uri.toString().equals(answer[1])) {
+                    release(context, uri.toString());
+                }
+            }
+        } catch (RuntimeException error) {
+            cause(error);
+        }
+        return new String[] {answer[0], answer[1], name(context, Uri.parse(answer[1]))};
+    }
+
+    /**
+     * The same for a folder, whose read access stays until {@link #release}.
+     * The picker starts in `near`, a folder picked before, or anywhere.
+     */
+    public static String[] pickFolder(Context context, String near) throws InterruptedException {
+        String[] answer = @PREFIX@DocumentPicker.ask(context, @PREFIX@DocumentPicker.FOLDER,
+                near == null ? new String[0] : new String[] {near});
+        if (answer.length < 2) return answer;
+        String name = "";
+        try {
+            Uri tree = Uri.parse(answer[1]);
+            name = name(context, DocumentsContract.buildDocumentUriUsingTree(
+                    tree, DocumentsContract.getTreeDocumentId(tree)));
+        } catch (RuntimeException error) {
+            cause(error);
+        }
+        return new String[] {answer[0], answer[1], name};
+    }
+
+    public static boolean canRead(Context context, String address) {
+        try {
+            for (UriPermission held : context.getContentResolver().getPersistedUriPermissions()) {
+                if (held.isReadPermission() && held.getUri().toString().equals(address)) return true;
+            }
+        } catch (RuntimeException error) {
+            cause(error);
+        }
+        return false;
+    }
+
+    public static void release(Context context, String address) {
+        try {
+            context.getContentResolver().releasePersistableUriPermission(
+                    Uri.parse(address), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (RuntimeException error) {
+            cause(error);
+        }
+    }
+
+    private static String name(Context context, Uri uri) {
+        try (Cursor cursor = context.getContentResolver().query(
+                uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                return cursor.getString(0);
+            }
+        } catch (RuntimeException error) {
+            cause(error);
+        }
+        return "";
+    }
+
+    /** Rows for `documents::rows`: each has numbers and texts, a code ends them. */
+    private static final class Rows {
+        private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        private final DataOutputStream output = new DataOutputStream(bytes);
+
+        void add(boolean folder, long size, long modified, String... texts) throws IOException {
+            output.writeBoolean(folder);
+            output.writeLong(size);
+            output.writeLong(modified);
+            for (String text : texts) {
+                byte[] encoded = text == null
+                        ? new byte[0] : text.getBytes(StandardCharsets.UTF_8);
+                output.writeInt(encoded.length);
+                output.write(encoded);
+            }
+        }
+
+        byte[] end(int code) {
+            bytes.write(code);
+            return bytes.toByteArray();
+        }
+    }
+
+    private static long number(Cursor cursor, int column, long missing) {
+        return column < 0 || cursor.isNull(column) ? missing : cursor.getLong(column);
+    }
+
+    private static String text(Cursor cursor, int column) {
+        return column < 0 || cursor.isNull(column) ? "" : cursor.getString(column);
+    }
+
+    /** What is in one folder; `parent` null is the picked folder itself. */
+    public static byte[] children(Context context, String tree, String parent) {
+        Rows rows = new Rows();
+        try {
+            Uri root = Uri.parse(tree);
+            Uri uri = DocumentsContract.buildChildDocumentsUriUsingTree(root,
+                    parent == null ? DocumentsContract.getTreeDocumentId(root) : parent);
+            String[] columns = {
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            };
+            try (Cursor cursor = context.getContentResolver()
+                    .query(uri, columns, null, null, null)) {
+                // Also the answer for a card that was taken out.
+                if (cursor == null) return rows.end(NOT_FOUND);
+                // A provider may order the columns as it likes.
+                int[] at = new int[columns.length];
+                for (int i = 0; i < at.length; i++) at[i] = cursor.getColumnIndex(columns[i]);
+                int count = 0;
+                while (cursor.moveToNext()) {
+                    if (++count > MAX_ROWS) return rows.end(INCOMPLETE);
+                    rows.add(DocumentsContract.Document.MIME_TYPE_DIR.equals(text(cursor, at[2])),
+                            number(cursor, at[3], -1), number(cursor, at[4], -1),
+                            text(cursor, at[0]), text(cursor, at[1]), "", "");
+                }
+                Bundle extras = cursor.getExtras();
+                boolean loading = extras != null
+                        && extras.getBoolean(DocumentsContract.EXTRA_LOADING);
+                return rows.end(loading ? INCOMPLETE : DONE);
+            }
+        } catch (Exception error) {
+            return rows.end(cause(error));
+        }
+    }
+
+    private static String videoPermission() {
+        return Build.VERSION.SDK_INT >= 33
+                ? "android.permission.READ_MEDIA_VIDEO" : "android.permission.READ_EXTERNAL_STORAGE";
+    }
+
+    public static boolean canReadVideos(Context context) {
+        return context.checkSelfPermission(videoPermission()) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Asks the user. Android answers by itself after two refusals. */
+    public static boolean askForVideos(Context context) throws InterruptedException {
+        if (!canReadVideos(context)) {
+            @PREFIX@DocumentPicker.ask(context, @PREFIX@DocumentPicker.PERMISSION, videoPermission());
+        }
+        return canReadVideos(context);
+    }
+
+    /** All videos the system knows, with their volume and folder. */
+    public static byte[] videos(Context context) {
+        Rows rows = new Rows();
+        // Without it Android shows only this application's own videos, which
+        // would look like a device with none.
+        if (!canReadVideos(context)) return rows.end(NO_PERMISSION);
+        boolean places = Build.VERSION.SDK_INT >= 29;
+        String[] columns = {
+            MediaStore.Video.Media._ID,
+            MediaStore.Video.Media.DISPLAY_NAME,
+            MediaStore.Video.Media.SIZE,
+            MediaStore.Video.Media.DATE_MODIFIED,
+            places ? RELATIVE_PATH : DATA,
+            places ? VOLUME_NAME : DATA,
+        };
+        Uri all = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+        try (Cursor cursor = context.getContentResolver().query(all, columns, null, null, null)) {
+            if (cursor == null) return rows.end(NOT_FOUND);
+            int count = 0;
+            while (cursor.moveToNext()) {
+                if (++count > MAX_ROWS) return rows.end(INCOMPLETE);
+                long seconds = number(cursor, 3, -1);
+                rows.add(false, number(cursor, 2, -1), seconds < 0 ? -1 : seconds * 1000,
+                        ContentUris.withAppendedId(all, cursor.getLong(0)).toString(),
+                        text(cursor, 1), text(cursor, 4), places ? text(cursor, 5) : "");
+            }
+            return rows.end(DONE);
+        } catch (Exception error) {
+            return rows.end(cause(error));
+        }
+    }
+
+    /** What another application asked to open; the last one counts. */
+    private static String[] opened;
+
+    /**
+     * Another application's request, which nothing vouches for. Only the
+     * address of a document is taken, and never one of this application's own
+     * files. `type` is its claim and may be missing.
+     */
+    static boolean offer(Context context, Uri uri, String type) {
+        if (uri == null || !"content".equals(uri.getScheme())) return false;
+        String authority = uri.getAuthority();
+        if (authority == null || authority.isEmpty()) return false;
+        String own = authority.substring(authority.lastIndexOf('@') + 1).toLowerCase(Locale.ROOT);
+        if (own.startsWith(context.getPackageName().toLowerCase(Locale.ROOT))) return false;
+        if (type != null && !type.toLowerCase(Locale.ROOT).startsWith("video/")) return false;
+        String address = uri.toString();
+        if (address.length() > MAX_ADDRESS) return false;
+        synchronized (@PREFIX@Documents.class) {
+            opened = new String[] {address, type};
+        }
+        return true;
+    }
+
+    /** Asks nobody, so a thread that draws may call it. */
+    public static synchronized boolean hasOpened() {
+        return opened != null;
+    }
+
+    private static synchronized String[] forgetOpened() {
+        String[] request = opened;
+        opened = null;
+        return request;
+    }
+
+    /** {address, type, name} once, or null. Asks the other application. */
+    public static String[] takeOpened(Context context) {
+        String[] request = forgetOpened();
+        if (request == null) return null;
+        Uri uri = Uri.parse(request[0]);
+        String type = request[1];
+        try {
+            if (type == null) type = context.getContentResolver().getType(uri);
+        } catch (RuntimeException error) {
+            cause(error);
+        }
+        return new String[] {request[0], type == null ? "" : type, name(context, uri)};
+    }
+}

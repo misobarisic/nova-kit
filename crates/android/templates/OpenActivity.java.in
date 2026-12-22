@@ -1,0 +1,53 @@
+package @PACKAGE@;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.util.Log;
+
+/**
+ * "Open with": another application, such as a file manager, sends a video.
+ *
+ * The manifest exports this Activity and no other for it, so everything in the
+ * intent is untrusted. It reads the address and the type; extras are never
+ * looked at. {@link @PREFIX@Documents#offer} decides, the application asks for
+ * the result when it is ready.
+ */
+public final class @PREFIX@OpenActivity extends Activity {
+    private static final String TAG = "@PREFIX@Documents";
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        try {
+            // Restored, or brought back from the list of recent tasks: that
+            // request was answered long ago.
+            if (state == null) open(getIntent());
+        } catch (RuntimeException error) {
+            Log.e(TAG, "not opened: " + error.getClass().getSimpleName());
+        }
+        finish();
+    }
+
+    private void open(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())
+                || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        Uri uri = intent.getData();
+        if (!@PREFIX@Documents.offer(this, uri, intent.getType())) return;
+        try {
+            // The right to read ends with this Activity, unless it is handed on
+            // to the one that stays.
+            startActivity(application().setData(uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        } catch (SecurityException notOurs) {
+            // Nothing to hand on. The application says that it cannot open it.
+            startActivity(application());
+        }
+    }
+
+    private Intent application() {
+        return new Intent(this, @PREFIX@Activity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    }
+}

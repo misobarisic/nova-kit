@@ -4,5 +4,6 @@ public final class PackageManager {
     public static final int PERMISSION_GRANTED = 0;
     public static final int PERMISSION_DENIED = -1;
 
-    private PackageManager() {}
+    /** The package that answers for picking a folder, or null. */
+    public String folders = "com.google.android.documentsui";
 }

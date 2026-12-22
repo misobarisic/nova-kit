@@ -2,9 +2,20 @@ package android.content;
 
 public final class ComponentName {
     private final Class<?> target;
+    private final String packageName;
 
     public ComponentName(Context context, Class<?> target) {
         this.target = target;
+        packageName = context.getPackageName();
+    }
+
+    ComponentName(String packageName) {
+        target = null;
+        this.packageName = packageName;
+    }
+
+    public String getPackageName() {
+        return packageName;
     }
 
     @Override
@@ -14,6 +25,6 @@ public final class ComponentName {
 
     @Override
     public int hashCode() {
-        return target.hashCode();
+        return target == null ? 0 : target.hashCode();
     }
 }

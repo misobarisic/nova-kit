@@ -1,0 +1,193 @@
+package @PACKAGE@;
+
+import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.DocumentsContract;
+import android.util.Log;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Asks the user for a file, a folder or a permission. The asking thread waits
+ * for the answer, so there is no native method that could be missing.
+ *
+ * The manifest declares it, not exported. The system's pickers answer only an
+ * Activity, and a grant ends with the Activity that received it: read access is
+ * therefore made persistent here, before this one finishes. Nothing ever asks
+ * for write access.
+ */
+public final class @PREFIX@DocumentPicker extends Activity {
+    static final int FILE = 0;
+    static final int FOLDER = 1;
+    static final int PERMISSION = 2;
+
+    /** First word of an answer. */
+    static final String PICKED = "picked";
+    static final String CANCELLED = "cancelled";
+    /** This device has no such picker, as many TV boxes. */
+    static final String UNAVAILABLE = "unavailable";
+
+    private static final String TAG = "@PREFIX@Documents";
+    private static final String TOKEN = "token";
+    private static final String LAUNCHED = "launched";
+    private static final int ASK = 0x6d;
+
+    private static final class Question {
+        // Not a counter: a restarted process begins counting again, and an
+        // Activity restored from the old one must not answer for the new.
+        final String token = UUID.randomUUID().toString();
+        final int kind;
+        final String[] values;
+        final CountDownLatch answered = new CountDownLatch(1);
+        private String[] answer;
+
+        Question(int kind, String[] values) {
+            this.kind = kind;
+            this.values = values;
+        }
+
+        /** The first answer counts. */
+        synchronized void answer(String... words) {
+            if (answer != null) return;
+            answer = words;
+            answered.countDown();
+        }
+
+        synchronized String[] answer() {
+            return answer;
+        }
+    }
+
+    private static final AtomicReference<Question> pending = new AtomicReference<>();
+    private Question question;
+    private boolean launched;
+
+    /** Blocks until the user answers: never call it on a thread that draws. */
+    static String[] ask(Context context, int kind, String... values) throws InterruptedException {
+        Question question = new Question(kind, values);
+        // One that never came back must not stand in the way of every later one.
+        Question earlier = pending.getAndSet(question);
+        if (earlier != null) earlier.answer(CANCELLED);
+        try {
+            context.startActivity(new Intent(context, @PREFIX@DocumentPicker.class)
+                    .putExtra(TOKEN, question.token)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            question.answered.await();
+        } catch (RuntimeException error) {
+            Log.e(TAG, "no picker: " + error.getClass().getSimpleName());
+            question.answer(UNAVAILABLE);
+        } finally {
+            pending.compareAndSet(question, null);
+        }
+        return question.answer();
+    }
+
+    @Override protected void onCreate(Bundle state) {
+        // The question of the system stands over the application, not over an
+        // empty page.
+        setTheme(android.R.style.Theme_Translucent_NoTitleBar);
+        super.onCreate(state);
+        if (Build.VERSION.SDK_INT >= 30) setTranslucent(true);
+        Question asked = pending.get();
+        if (asked == null || !asked.token.equals(getIntent().getStringExtra(TOKEN))) {
+            finish();
+            return;
+        }
+        question = asked;
+        launched = state != null && state.getBoolean(LAUNCHED);
+        if (launched) return;
+        launched = true;
+        try {
+            if (asked.kind == PERMISSION) requestPermissions(asked.values, ASK);
+            else pick(picker(asked));
+        } catch (RuntimeException error) {
+            // ActivityNotFoundException most of all.
+            Log.e(TAG, "no picker: " + error.getClass().getSimpleName());
+            close(UNAVAILABLE);
+        }
+    }
+
+    private void pick(Intent picker) {
+        // A TV without a picker has a placeholder that only says so. The
+        // manifest's queries make it visible here.
+        ComponentName found = picker.resolveActivity(getPackageManager());
+        if (found != null && found.getPackageName().contains("frameworkpackagestubs")) {
+            close(UNAVAILABLE);
+        } else {
+            startActivityForResult(picker, ASK);
+        }
+    }
+
+    private static Intent picker(Question asked) {
+        int access = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION;
+        if (asked.kind == FOLDER) {
+            Intent folder = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(access);
+            if (asked.values.length > 0) {
+                Uri tree = Uri.parse(asked.values[0]);
+                folder.putExtra(DocumentsContract.EXTRA_INITIAL_URI,
+                        DocumentsContract.buildDocumentUriUsingTree(
+                                tree, DocumentsContract.getTreeDocumentId(tree)));
+            }
+            return folder;
+        }
+        Intent file = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*")
+                .addFlags(access);
+        if (asked.values.length > 0) file.putExtra(Intent.EXTRA_MIME_TYPES, asked.values);
+        return file;
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean(LAUNCHED, launched);
+        super.onSaveInstanceState(state);
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != ASK || question == null) return;
+        Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        if (uri == null) {
+            close(CANCELLED);
+            return;
+        }
+        try {
+            getContentResolver().takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (RuntimeException error) {
+            // A folder that cannot be kept is refused later, when it is read.
+            Log.e(TAG, "access is not kept: " + error.getClass().getSimpleName());
+        }
+        close(PICKED, uri.toString());
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        super.onRequestPermissionsResult(code, names, results);
+        if (code != ASK || question == null) return;
+        // Asked again instead of read from `results`, which is empty when the
+        // system took the question away.
+        boolean granted = question.values.length > 0
+                && checkSelfPermission(question.values[0]) == PackageManager.PERMISSION_GRANTED;
+        close(granted ? PICKED : CANCELLED);
+    }
+
+    private void close(String... answer) {
+        question.answer(answer);
+        finish();
+    }
+
+    @Override protected void onDestroy() {
+        if (question != null && isFinishing() && !isChangingConfigurations()) {
+            question.answer(CANCELLED);
+        }
+        super.onDestroy();
+    }
+}

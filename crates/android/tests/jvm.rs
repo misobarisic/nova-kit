@@ -8,6 +8,7 @@ use nova_android::context::{
     JniDriver, app_class, clear_pending_exception, files_dir, initialize_foreground_context,
     load_class, with_app_context,
 };
+use nova_android::documents::{Child, Documents, Failure, Opened, Picked, Video};
 use nova_android::java::{Names, Topic};
 use nova_android::job::{Network, PeriodicJob, Runs, Schedule};
 use nova_android::notify::{Notice, Notifications, Tap};
@@ -18,6 +19,7 @@ use std::time::{Duration, Instant};
 
 const SERVICE: &str = "dev.example.Fixture$Service";
 const FIXTURE: &str = "dev/example/Fixture";
+const DOCUMENTS_FIXTURE: &str = "dev/example/DocumentsFixture";
 const TOPIC_FIXTURE: &str = "dev/example/TopicFixture";
 const TOPIC: Topic = Topic {
     names: Names {
@@ -57,6 +59,15 @@ fn compile() -> PathBuf {
         (TOPIC.job_service_file(), TOPIC.job_service()),
         (TOPIC.notifications_file(), TOPIC.notifications()),
         (TOPIC.dismiss_receiver_file(), TOPIC.dismiss_receiver()),
+        (TOPIC.names.documents_file(), TOPIC.names.documents()),
+        (
+            TOPIC.names.document_picker_file(),
+            TOPIC.names.document_picker(),
+        ),
+        (
+            TOPIC.names.open_activity_file(),
+            TOPIC.names.open_activity(),
+        ),
     ] {
         let file = out.join(file);
         std::fs::write(&file, source).unwrap();
@@ -107,6 +118,7 @@ fn context_class_lookup_exceptions_and_download_service_against_a_jvm() {
         .option(format!("-Djava.class.path={}", classes.display()))
         .option(format!("-Dfixture.files={}", classes.display()))
         .option(format!("-Djava.library.path={}", classes.display()))
+        .option("--add-opens=java.base/java.io=ALL-UNNAMED")
         .option("-Xcheck:jni")
         .build()
         .unwrap();
@@ -221,7 +233,250 @@ fn context_class_lookup_exceptions_and_download_service_against_a_jvm() {
         "the next tick starts it again instead of waiting for an idle cycle"
     );
 
+    documents(&mut env, &classes);
     topic(&mut env);
+}
+
+/// Call a fixture method that takes texts and returns nothing.
+fn fixture(env: &mut jni::JNIEnv, method: &str, texts: &[&str]) {
+    let texts: Vec<_> = texts
+        .iter()
+        .map(|text| env.new_string(text).unwrap())
+        .collect();
+    let values: Vec<JValue> = texts.iter().map(JValue::from).collect();
+    let signature = format!("({})V", "Ljava/lang/String;".repeat(texts.len()));
+    env.call_static_method(DOCUMENTS_FIXTURE, method, signature, &values)
+        .unwrap();
+}
+
+fn told(env: &mut jni::JNIEnv, method: &str) -> String {
+    let text = env
+        .call_static_method(DOCUMENTS_FIXTURE, method, "()Ljava/lang/String;", &[])
+        .unwrap()
+        .l()
+        .unwrap();
+    env.get_string(&text.into()).unwrap().into()
+}
+
+/// The rendered document classes with their Rust side.
+fn documents(env: &mut jni::JNIEnv, dir: &std::path::Path) {
+    use std::io::Read;
+    static DOCUMENTS: Documents = Documents::new("dev.example.ExampleDocuments");
+    const TREE: &str = "content://files/tree/primary%3AMovies";
+    const FILE: &str = "content://files/document/1";
+    let video = dir.join("video");
+    std::fs::write(&video, "film").unwrap();
+    with_app_context(|env, raw| {
+        let context = unsafe { JObject::from_raw(raw) };
+        let video = env.new_string(video.to_str().unwrap())?;
+        env.call_static_method(
+            DOCUMENTS_FIXTURE,
+            "prepare",
+            "(Landroid/content/Context;Ljava/lang/String;)V",
+            &[JValue::Object(&context), JValue::Object(&video)],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+
+    // Every open gives a descriptor of its own, which Rust closes.
+    let mut texts = [String::new(), String::new()];
+    let files = [0, 1].map(|_| DOCUMENTS.open(FILE).unwrap());
+    for (file, text) in files.into_iter().zip(&mut texts) {
+        std::fs::File::from(file).read_to_string(text).unwrap();
+    }
+    assert_eq!(texts, ["film", "film"]);
+    assert_eq!(
+        DOCUMENTS.open("content://files/document/gone").unwrap_err(),
+        Failure::NotFound
+    );
+    assert_eq!(
+        DOCUMENTS.open("content://other/1").unwrap_err(),
+        Failure::NoPermission
+    );
+
+    // One file. The answer survives a picker that Android rebuilt meanwhile.
+    fixture(env, "user", &[FILE]);
+    assert_eq!(
+        DOCUMENTS.pick_file(&["video/*", "application/x-matroska"]),
+        Picked::Document {
+            address: FILE.into(),
+            name: "Film.mkv".into()
+        }
+    );
+    assert_eq!(
+        told(env, "log"),
+        "android.intent.action.OPEN_DOCUMENT 65 2",
+        "only read access is asked for"
+    );
+    assert_eq!(told(env, "kept"), FILE);
+    for answer in ["cancel", "leave"] {
+        fixture(env, "user", &[answer]);
+        assert_eq!(DOCUMENTS.pick_file(&[]), Picked::Cancelled, "{answer}");
+    }
+    fixture(env, "user", &["no picker"]);
+    assert_eq!(DOCUMENTS.pick_folder(None), Picked::Unavailable);
+    fixture(env, "folders", &["com.android.tv.frameworkpackagestubs"]);
+    fixture(env, "user", &["cancel"]);
+    told(env, "log");
+    assert_eq!(DOCUMENTS.pick_folder(None), Picked::Unavailable);
+    assert_eq!(
+        told(env, "log"),
+        "unavailable",
+        "a placeholder is not asked"
+    );
+    fixture(env, "folders", &["com.google.android.documentsui"]);
+
+    // A folder stays allowed, also when another file is picked.
+    assert!(!DOCUMENTS.can_read(TREE));
+    fixture(env, "user", &[TREE]);
+    assert_eq!(
+        DOCUMENTS.pick_folder(Some(TREE)),
+        Picked::Document {
+            address: TREE.into(),
+            name: "Movies".into()
+        }
+    );
+    assert_eq!(
+        told(env, "log"),
+        format!(
+            "android.intent.action.OPEN_DOCUMENT_TREE 65 0\nfrom {TREE}/document/primary%3AMovies"
+        )
+    );
+    assert!(DOCUMENTS.can_read(TREE));
+    fixture(env, "user", &["content://files/document/2"]);
+    assert_eq!(
+        DOCUMENTS.pick_file(&[]),
+        Picked::Document {
+            address: "content://files/document/2".into(),
+            name: String::new()
+        },
+        "a provider without a name"
+    );
+    assert_eq!(
+        told(env, "kept"),
+        format!("{TREE} content://files/document/2")
+    );
+
+    told(env, "log");
+
+    // What is in it.
+    let listing = DOCUMENTS.children(TREE, None).unwrap();
+    assert!(listing.complete);
+    assert_eq!(
+        listing.rows,
+        [
+            Child {
+                id: "primary:Movies/Série".into(),
+                name: "Série".into(),
+                is_dir: true,
+                size: None,
+                modified: None,
+            },
+            Child {
+                id: "primary:Movies/a.mkv".into(),
+                name: "a.mkv".into(),
+                is_dir: false,
+                size: Some(5 << 32),
+                modified: None,
+            },
+        ]
+    );
+    let children = |parent| DOCUMENTS.children(TREE, Some(parent));
+    assert!(!children("slow").unwrap().complete);
+    assert_eq!(children("ejected"), Err(Failure::NotFound));
+    assert_eq!(children("elsewhere"), Err(Failure::NoPermission));
+    assert_eq!(
+        DOCUMENTS.children("content://files/no", None),
+        Err(Failure::Other)
+    );
+    DOCUMENTS.release(TREE);
+    DOCUMENTS.release(TREE);
+    assert!(!DOCUMENTS.can_read(TREE));
+
+    // The list of videos: a refusal is not an empty device.
+    assert!(!DOCUMENTS.can_read_videos());
+    assert_eq!(DOCUMENTS.videos(), Err(Failure::NoPermission));
+    fixture(env, "user", &["refuse"]);
+    assert!(!DOCUMENTS.ask_for_videos());
+    fixture(env, "user", &["allow"]);
+    assert!(DOCUMENTS.ask_for_videos());
+    assert!(DOCUMENTS.ask_for_videos(), "allowed, so not asked");
+    assert_eq!(
+        told(env, "log"),
+        ["permission android.permission.READ_MEDIA_VIDEO"; 2].join("\n")
+    );
+    assert_eq!(
+        DOCUMENTS.videos().unwrap().rows,
+        [Video {
+            address: "content://media/external/video/media/7".into(),
+            name: "b.mp4".into(),
+            folder: "Movies/Old".into(),
+            volume: "external_primary".into(),
+            size: Some(9),
+            modified: Some(1_700_000_000_000),
+        }]
+    );
+    assert_eq!(
+        env.call_static_method(DOCUMENTS_FIXTURE, "openCursors", "()I", &[])
+            .unwrap()
+            .i()
+            .unwrap(),
+        0,
+        "every cursor is closed"
+    );
+
+    // "Open with", where the other application says what it likes.
+    const VIEW: &str = "android.intent.action.VIEW";
+    assert!(!DOCUMENTS.has_opened());
+    assert_eq!(DOCUMENTS.take_opened(), None);
+    for (action, address, mime) in [
+        ("android.intent.action.SEND", FILE, "video/mp4"),
+        (VIEW, "", "video/mp4"),
+        (
+            VIEW,
+            "file:///data/data/dev.example/databases/a",
+            "video/mp4",
+        ),
+        (VIEW, "https://example.org/a.mp4", "video/mp4"),
+        (VIEW, "content:///a", "video/mp4"),
+        (VIEW, "content://dev.example.updates/a.apk", "video/mp4"),
+        (VIEW, "content://0@Dev.Example.updates/a.apk", "video/mp4"),
+        (VIEW, "content://0%40dev.example.updates/a.apk", "video/mp4"),
+        (VIEW, FILE, "text/plain"),
+        (VIEW, FILE, "audio/x-mpegurl"),
+    ] {
+        fixture(env, "send", &[action, address, mime]);
+        assert!(!DOCUMENTS.has_opened(), "{action} {address} {mime}");
+    }
+    fixture(env, "sendFromHistory", &[FILE]);
+    assert!(!DOCUMENTS.has_opened());
+    assert_eq!(told(env, "log"), "", "the application is not started");
+    fixture(env, "send", &[VIEW, FILE, "Video/MP4"]);
+    assert_eq!(told(env, "log"), format!("ExampleActivity {FILE}"));
+    assert!(DOCUMENTS.has_opened());
+    assert_eq!(
+        DOCUMENTS.take_opened(),
+        Some(Opened {
+            address: FILE.into(),
+            mime: "Video/MP4".into(),
+            name: "Film.mkv".into(),
+        })
+    );
+    assert!(!DOCUMENTS.has_opened());
+    // Without a type its provider is asked; without access the application still starts.
+    const FORBIDDEN: &str = "content://files/forbidden";
+    fixture(env, "type", &[FORBIDDEN, "video/webm"]);
+    fixture(env, "send", &[VIEW, FORBIDDEN, ""]);
+    assert_eq!(told(env, "log"), "ExampleActivity without");
+    assert_eq!(
+        DOCUMENTS.take_opened(),
+        Some(Opened {
+            address: FORBIDDEN.into(),
+            mime: "video/webm".into(),
+            name: String::new(),
+        })
+    );
 }
 
 static RUNS: Runs = Runs::new();
