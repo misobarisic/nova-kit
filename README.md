@@ -43,6 +43,11 @@ Nova supplies those through its existing compiled shared library, preserving
 native global identity, page factories and app-owned translation catalogs.
 Other apps can provide a compatible source or compiled host contract.
 
+`CategoryRow` is a library's category row in two looks, Underline and Sliding
+track (`track`). It scrolls itself, follows a page swipe through `live`, `way`
+and `progress`, and glides to a pick; hosts supply the names, counts and
+selected index.
+
 ### Cinema look
 
 `Theme.standard` is the Cinema palette both apps use: warm charcoal surfaces

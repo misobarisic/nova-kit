@@ -1,0 +1,366 @@
+import { Theme, Anim, ControlInput, SettingsStyle } from "@NovaUiShared";
+import { ControlTouchArea } from "control-input.slint";
+import { FeedbackProgress } from "feedback-motion.slint";
+
+// A library's category row, in two looks: names over a line whose accent bar
+// stretches from one to the next (Underline, the default), or a thumb that
+// slides along one shared track (`track`).
+//
+// The row follows a page swipe: while `live`, the pages are `progress` of the
+// way from the selected category to its neighbour on the `way` side, and the
+// highlight and the row's own scrolling go along. A pick glides over.
+
+component CategoryTab inherits Rectangle {
+    in property <bool> track;
+    in property <string> label;
+    in property <string> count;
+    in property <bool> selected;
+    // 0-1: how much of the highlight this name has, also halfway in a swipe.
+    in property <float> lit;
+    in property <bool> focused;
+    in property <bool> keyboard-focusable;
+    out property <bool> has-focus: key.has-focus && SettingsStyle.keyboard-mode;
+    callback picked();
+    // The label is measured bold, so becoming selected moves nothing.
+    private property <length> label-font: root.track ? 13px : 15px;
+    private property <length> pad: root.track ? 13px : 1px;
+    private property <length> gap: root.track ? 6px : 7px;
+    private property <length> badge-width: root.track ? count-measure.preferred-width
+        : Math.max(22px, count-measure.preferred-width + 12px);
+    private property <length> content-width: label-measure.preferred-width
+        + (root.count == "" ? 0px : root.gap + root.badge-width);
+    private property <length> lead: (root.width - root.content-width) / 2;
+    // Empty categories stay reachable but step back.
+    private property <color> resting: root.count == "0" ? Theme.current.text_muted : Theme.current.text_secondary;
+    private property <length> face-height: root.track ? 36px : 32px;
+    width: Math.max(root.track ? 56px : 0px, root.content-width + 2 * root.pad);
+    accessible-role: button;
+    accessible-label: root.count != "" ? @tr("{0}, {1} titles", root.label, root.count) : root.label;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.picked(); }
+
+    label-measure := Text { visible: false; accessible-role: none; text: root.label; font-size: root.label-font; font-weight: 700; }
+    count-measure := Text { visible: false; accessible-role: none; text: root.count; font-size: root.track ? 11px : 12px; font-weight: 700; }
+    hover := FeedbackProgress {
+        active: touch.feedback-active;
+        motion: Anim.enabled && Anim.hover;
+        duration: Anim.hover_fast;
+    }
+    Rectangle {
+        x: root.track ? 0px : -9px; y: (root.height - self.height) / 2;
+        width: root.width - 2 * self.x; height: root.face-height;
+        border-radius: Math.min(Theme.button_corner_radius, self.height / 2);
+        background: Theme.current.hover_subtle;
+        opacity: hover.value;
+    }
+    Text {
+        x: root.lead; width: label-measure.preferred-width; height: 100%;
+        text: root.label;
+        color: root.track ? root.resting : Theme.current.text_bright.mix(root.resting, root.lit);
+        font-size: root.label-font;
+        font-weight: root.track || root.lit > 0.5 ? 700 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    if root.count != "": Rectangle {
+        x: root.lead + label-measure.preferred-width + root.gap;
+        y: (root.height - self.height) / 2;
+        width: root.badge-width;
+        height: 19px;
+        border-radius: Math.min(Theme.button_corner_radius, self.height / 2);
+        background: root.track ? transparent : Theme.current.selection_fill.mix(Theme.current.control, root.lit);
+        border-width: !root.track && Theme.true_black ? 1px : 0px;
+        border-color: Theme.current.border_soft;
+        Text {
+            width: 100%; height: 100%;
+            text: root.count;
+            color: root.track ? Theme.current.text_muted : Theme.current.accent_soft.mix(root.resting, root.lit);
+            font-size: root.track ? 11px : 12px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+    key := FocusScope {
+        enabled: root.keyboard-focusable;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") && !e.repeat {
+                SettingsStyle.keyboard-mode = true;
+                root.picked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := ControlTouchArea {
+        // Underline's names stand apart: each takes half the gap either side.
+        x: root.track ? 0px : -11px;
+        width: root.width - 2 * self.x;
+        mouse-cursor: pointer;
+        clicked => {
+            if root.keyboard-focusable { SettingsStyle.keyboard-mode = false; }
+            root.picked();
+        }
+    }
+    if root.focused && !root.track: Rectangle {
+        x: -9px; y: (root.height - self.height) / 2;
+        width: root.width - 2 * self.x; height: root.face-height;
+        border-radius: Math.min(Theme.button_corner_radius, self.height / 2);
+        border-width: 2px;
+        border-color: Theme.current.focus_ring;
+    }
+}
+
+export component CategoryRow inherits Rectangle {
+    in property <bool> track;
+    // The categories, from 0. A non-empty `lead` (as "All") goes before them
+    // as -1, and `counts` then starts with its count.
+    in property <string> lead;
+    in property <[string]> labels;
+    in property <[int]> counts;
+    in property <int> selected;
+    // The page swipe: `way` is 1 towards the next category, -1 the previous,
+    // 0 while there is none that way. `live` lasts until the pages rest.
+    in property <bool> live;
+    in property <int> way;
+    in property <float> progress;
+    // A host that routes its own keyboard focus rings the selected name with
+    // `focused`; otherwise `keyboard-focusable` gives each name native focus.
+    in property <bool> focused;
+    in property <bool> keyboard-focusable;
+    // What the row lies on, for the fades at its ends.
+    in property <color> backdrop: Theme.current.artwork_canvas;
+    callback picked(int);
+    // The name holding native keyboard focus.
+    private property <int> keyed: -2;
+
+    height: 44px;
+
+    private property <int> first: root.lead != "" ? -1 : 0;
+    pure function label-of(i: int) -> string { return i < 0 ? root.lead : root.labels[i]; }
+    pure function count-of(i: int) -> string {
+        return i - root.first < root.counts.length ? "" + root.counts[i - root.first] : "";
+    }
+    private property <int> target: root.selected + root.way;
+    // After a landing the new name's own selection fade still runs: keep
+    // handing out the highlight until that has settled.
+    private property <bool> held: false;
+    hold := Timer { interval: 250ms; running: false; triggered => { self.stop(); root.held = false; } }
+    private property <bool> led: root.live || root.held;
+    pure function lit-of(i: int, settled: float) -> float {
+        return !root.led ? settled : i == root.selected ? 1 - (root.way == 0 ? 0 : root.progress)
+            : root.way != 0 && i == root.target ? root.progress : 0;
+    }
+
+    // Where the selected name is, and the one a swipe heads to. A landed swipe
+    // uses the latter at once, before the tabs have reported the change.
+    private property <int> sel-index: -2;
+    private property <length> sel-left;
+    private property <length> sel-width;
+    private property <int> aim-index: -2;
+    private property <length> aim-left;
+    private property <length> aim-width;
+    private property <bool> landed: root.live && root.selected != root.sel-index && root.selected == root.aim-index;
+    private property <length> from-left: root.landed ? root.aim-left : root.sel-left;
+    private property <length> from-width: root.landed ? root.aim-width : root.sel-width;
+    private property <bool> between: root.led && root.way != 0 && root.aim-index == root.target;
+
+    // A pick glides the highlight over; a swipe or a new layout places it.
+    private property <bool> gliding: false;
+    private property <bool> rightward: true;
+    glide-end := Timer { interval: 300ms; running: false; triggered => { self.stop(); root.gliding = false; } }
+    function place(i: int, left: length, w: length, chosen: bool) {
+        if chosen && root.live {
+            root.held = true;
+            hold.restart();
+        } else if chosen && root.sel-width > 0px && Anim.enabled {
+            root.held = false;
+            root.rightward = left > root.sel-left;
+            root.gliding = true;
+            glide-end.restart();
+        }
+        root.sel-index = i;
+        root.sel-left = left;
+        root.sel-width = w;
+        rail-glide.start();
+    }
+    function aim(i: int, left: length, w: length) {
+        root.aim-left = left;
+        root.aim-width = w;
+        root.aim-index = i;
+    }
+    // The bar's leading edge runs ahead and the other follows, a short
+    // stretch between two names; the thumb moves in one piece.
+    private property <bool> right: root.between ? root.way > 0 : root.rightward;
+    private property <float> ahead: root.track ? root.progress : 1 - (1 - root.progress) * (1 - root.progress);
+    private property <float> behind: root.track ? root.progress : root.progress * root.progress;
+    private property <length> edge-left: root.from-left
+        + (root.between ? (root.aim-left - root.from-left) * (root.right ? root.behind : root.ahead) : 0px);
+    private property <length> edge-right: root.from-left + root.from-width
+        + (root.between ? (root.aim-left + root.aim-width - root.from-left - root.from-width) * (root.right ? root.ahead : root.behind) : 0px);
+    private property <bool> animated: root.gliding && !root.live;
+    animate edge-left { duration: !root.animated ? 0ms : root.track ? 220ms : root.rightward ? 240ms : 160ms; easing: ease-out; }
+    animate edge-right { duration: !root.animated ? 0ms : root.track ? 220ms : root.rightward ? 160ms : 240ms; easing: ease-out; }
+
+    // Scrolls the row to keep the highlight centred.
+    changed live => { if root.live { rail-glide.start(); } }
+    rail-glide := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            let from = root.from-left + root.from-width / 2;
+            let to = root.aim-left + root.aim-width / 2;
+            let centre = root.between ? from + (to - from) * root.progress : from;
+            let goal = Math.max(Math.min(0px, rail.width - rail.content-width), Math.min(0px, rail.width / 2 - centre));
+            let left = goal - rail.content-x;
+            if Math.abs(left) < 0.5px || !Anim.enabled {
+                rail.content-x = goal;
+                if !root.live { self.stop(); }
+            } else {
+                rail.content-x += left * 0.35;
+            }
+        }
+    }
+
+    private property <length> box-height: root.track ? 44px : root.height;
+    private property <length> box-radius: root.track ? Math.min(Theme.button_corner_radius, root.box-height / 2) : 0px;
+    private property <color> fade-color: root.track ? Theme.current.card : root.backdrop;
+    if !root.track: Rectangle {
+        y: root.height - 1px; height: 1px;
+        background: Theme.current.border_medium;
+    }
+    box := Rectangle {
+        x: 0px; y: (root.height - self.height) / 2;
+        // The track is no longer than its names.
+        width: root.track ? Math.min(root.width, rail.content-width + 8px) : root.width;
+        height: root.box-height;
+        border-radius: root.box-radius;
+        background: root.track ? Theme.current.card : transparent;
+        rail-window := Rectangle {
+            x: root.track ? 4px : 0px; y: 0px;
+            width: parent.width - 2 * self.x;
+            height: 100%;
+            border-radius: Math.max(0px, root.box-radius - 4px);
+            clip: root.track && rail.content-width > self.width + 1px;
+            rail := Flickable {
+                width: 100%; height: 100%;
+                content-width: row.preferred-width;
+                content-height: self.height;
+                // One axis only: native overshoot must not lift the names.
+                content-y: 0px;
+                changed content-y => { if self.content-y != 0px { self.content-y = 0px; } }
+                changed width => { rail-glide.start(); }
+                changed content-width => { rail-glide.start(); }
+                row := HorizontalLayout {
+                    height: rail.height;
+                    alignment: start;
+                    spacing: root.track ? 0px : 22px;
+                    // On touch the first name lines up with the page's title;
+                    // elsewhere it leaves room for the hover tint and focus
+                    // ring, which the page would cut off.
+                    padding-left: root.track || ControlInput.touch-feedback ? 0px : 10px;
+                    padding-right: self.padding-left;
+                    for n in root.labels.length - root.first: tab := CategoryTab {
+                        property <int> index: n + root.first;
+                        track: root.track;
+                        label: root.label-of(self.index);
+                        count: root.count-of(self.index);
+                        selected: root.selected == self.index;
+                        lit: root.lit-of(self.index, settled.value);
+                        focused: self.has-focus || (root.focused && self.selected);
+                        keyboard-focusable: root.keyboard-focusable;
+                        picked => { root.picked(self.index); }
+                        changed has-focus => {
+                            if self.has-focus { root.keyed = self.index; } else if root.keyed == self.index { root.keyed = -2; }
+                        }
+                        settled := FeedbackProgress { active: tab.selected; }
+                        property <bool> aimed: root.way != 0 && root.target == self.index;
+                        changed aimed => { if self.aimed { root.aim(self.index, self.x, self.width); } }
+                        init => { if self.selected { root.place(self.index, self.x, self.width, false); } }
+                        changed selected => { if self.selected { root.place(self.index, self.x, self.width, true); } }
+                        changed x => { if self.selected { root.place(self.index, self.x, self.width, false); } }
+                        changed width => { if self.selected { root.place(self.index, self.x, self.width, false); } }
+                        if tab.focused && root.track: Rectangle {
+                            y: (parent.height - self.height) / 2; height: 36px;
+                            border-radius: marker.border-radius;
+                            border-width: 2px;
+                            border-color: Theme.current.focus_ring;
+                        }
+                    }
+                }
+                marker := Rectangle {
+                    x: root.edge-left;
+                    y: root.track ? 4px : rail.height - self.height;
+                    width: Math.max(0px, root.edge-right - root.edge-left);
+                    height: root.track ? 36px : 3px;
+                    border-radius: root.track ? Math.min(Theme.button_corner_radius, self.height / 2) : 0px;
+                    border-top-left-radius: root.track ? self.border-radius : 3px;
+                    border-top-right-radius: root.track ? self.border-radius : 3px;
+                    background: root.track ? Theme.current.primary_button : Theme.current.accent;
+                    // The names once more in the fill's ink, seen only through
+                    // the thumb, so they stay readable wherever it is.
+                    if root.track: Rectangle {
+                        width: 100%; height: 100%;
+                        clip: true;
+                        HorizontalLayout {
+                            x: -marker.x; y: -marker.y;
+                            width: row.preferred-width; height: rail.height;
+                            alignment: start;
+                            for n in root.labels.length - root.first: name := HorizontalLayout {
+                                property <string> count: root.count-of(n + root.first);
+                                alignment: center;
+                                spacing: 6px;
+                                min-width: 56px;
+                                padding-left: 13px; padding-right: 13px;
+                                Text {
+                                    text: root.label-of(n + root.first);
+                                    color: Theme.current.on_accent;
+                                    font-size: 13px; font-weight: 700;
+                                    vertical-alignment: center;
+                                    accessible-role: none;
+                                }
+                                if name.count != "": Text {
+                                    text: name.count;
+                                    color: Theme.current.on_accent;
+                                    font-size: 11px; font-weight: 700;
+                                    vertical-alignment: center;
+                                    accessible-role: none;
+                                }
+                            }
+                        }
+                    }
+                    if root.track && (root.focused || root.keyed == root.selected): Rectangle {
+                        width: 100%; height: 100%;
+                        border-radius: marker.border-radius;
+                        border-width: 2px;
+                        border-color: Theme.current.focus_ring;
+                    }
+                }
+            }
+            // The row fades out at an end while more of it waits there.
+            Rectangle {
+                x: 0px; width: 40px;
+                background: @linear-gradient(270deg, root.fade-color.with-alpha(0) 0%, root.fade-color 100%);
+                visible: self.opacity > 0;
+                opacity: rail.content-x < -1px ? 1.0 : 0.0;
+                animate opacity { duration: Anim.transition_fade; }
+            }
+            Rectangle {
+                x: parent.width - self.width; width: 40px;
+                background: @linear-gradient(90deg, root.fade-color.with-alpha(0) 0%, root.fade-color 100%);
+                visible: self.opacity > 0;
+                opacity: rail.content-width + rail.content-x > rail.width + 1px ? 1.0 : 0.0;
+                animate opacity { duration: Anim.transition_fade; }
+            }
+        }
+        if root.track: Rectangle {
+            width: 100%; height: 100%;
+            border-radius: root.box-radius;
+            border-width: 1px;
+            border-color: Theme.current.border_soft;
+        }
+    }
+}
