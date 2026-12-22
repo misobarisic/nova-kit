@@ -10,10 +10,28 @@ import { FeedbackProgress } from "feedback-motion.slint";
 // way from the selected category to its neighbour on the `way` side, and the
 // highlight and the row's own scrolling go along. A pick glides over.
 
+// A source is still searching: a small open ring turning beside the name. It
+// lies in the space between two names and takes none of its own.
+component BusyMark inherits Rectangle {
+    in property <color> ink;
+    private property <bool> motion: Anim.enabled && Anim.transitions;
+    width: 9px; height: 9px;
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        commands: "M12 2a10 10 0 1 1-10 10";
+        fill: transparent;
+        stroke: root.ink; stroke-width: 1.5px; stroke-line-cap: round;
+        transform-rotation: root.motion ? Math.mod(animation-tick(), 1200ms) / 1200ms * 360deg : 0deg;
+        accessible-role: none;
+    }
+}
+
 component CategoryTab inherits Rectangle {
     in property <bool> track;
     in property <string> label;
     in property <string> count;
+    in property <bool> busy;
     in property <bool> selected;
     // 0-1: how much of the highlight this name has, also halfway in a swipe.
     in property <float> lit;
@@ -36,6 +54,7 @@ component CategoryTab inherits Rectangle {
     width: Math.max(root.track ? 56px : 0px, root.content-width + 2 * root.pad);
     accessible-role: button;
     accessible-label: root.count != "" ? @tr("{0}, {1} titles", root.label, root.count) : root.label;
+    accessible-description: root.busy ? @tr("Still searching") : "";
     accessible-checkable: true;
     accessible-checked: root.selected;
     accessible-action-default => { root.picked(); }
@@ -84,6 +103,10 @@ component CategoryTab inherits Rectangle {
             accessible-role: none;
         }
     }
+    if root.busy: BusyMark {
+        x: root.lead + root.content-width + 3px; y: (root.height - self.height) / 2;
+        ink: Theme.current.text_muted;
+    }
     key := FocusScope {
         enabled: root.keyboard-focusable;
         key-pressed(e) => {
@@ -121,6 +144,8 @@ export component CategoryRow inherits Rectangle {
     in property <string> lead;
     in property <[string]> labels;
     in property <[int]> counts;
+    // Categories whose source is still searching, in the order of `counts`.
+    in property <[bool]> busy;
     in property <int> selected;
     // The page swipe: `way` is 1 towards the next category, -1 the previous,
     // 0 while there is none that way. `live` lasts until the pages rest.
@@ -143,6 +168,9 @@ export component CategoryRow inherits Rectangle {
     pure function label-of(i: int) -> string { return i < 0 ? root.lead : root.labels[i]; }
     pure function count-of(i: int) -> string {
         return i - root.first < root.counts.length ? "" + root.counts[i - root.first] : "";
+    }
+    pure function busy-of(i: int) -> bool {
+        return i - root.first < root.busy.length && root.busy[i - root.first];
     }
     private property <int> target: root.selected + root.way;
     // After a landing the new name's own selection fade still runs: keep
@@ -262,12 +290,14 @@ export component CategoryRow inherits Rectangle {
                     // elsewhere it leaves room for the hover tint and focus
                     // ring, which the page would cut off.
                     padding-left: root.track || ControlInput.touch-feedback ? 0px : 10px;
-                    padding-right: self.padding-left;
+                    // The last name's mark needs a place to turn in.
+                    padding-right: !root.track && root.busy-of(root.labels.length - 1) ? 12px : self.padding-left;
                     for n in root.labels.length - root.first: tab := CategoryTab {
                         property <int> index: n + root.first;
                         track: root.track;
                         label: root.label-of(self.index);
                         count: root.count-of(self.index);
+                        busy: root.busy-of(self.index);
                         selected: root.selected == self.index;
                         lit: root.lit-of(self.index, settled.value);
                         focused: self.has-focus || (root.focused && self.selected);
@@ -311,6 +341,7 @@ export component CategoryRow inherits Rectangle {
                             alignment: start;
                             for n in root.labels.length - root.first: name := HorizontalLayout {
                                 property <string> count: root.count-of(n + root.first);
+                                property <bool> busy: root.busy-of(n + root.first);
                                 alignment: center;
                                 spacing: 6px;
                                 min-width: 56px;
@@ -321,6 +352,10 @@ export component CategoryRow inherits Rectangle {
                                     font-size: 13px; font-weight: 700;
                                     vertical-alignment: center;
                                     accessible-role: none;
+                                    if name.busy && name.count == "": BusyMark {
+                                        x: parent.width + 3px; y: (parent.height - self.height) / 2;
+                                        ink: Theme.current.on_accent;
+                                    }
                                 }
                                 if name.count != "": Text {
                                     text: name.count;
@@ -328,6 +363,10 @@ export component CategoryRow inherits Rectangle {
                                     font-size: 11px; font-weight: 700;
                                     vertical-alignment: center;
                                     accessible-role: none;
+                                    if name.busy: BusyMark {
+                                        x: parent.width + 3px; y: (parent.height - self.height) / 2;
+                                        ink: Theme.current.on_accent;
+                                    }
                                 }
                             }
                         }
