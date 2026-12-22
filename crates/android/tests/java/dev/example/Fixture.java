@@ -62,10 +62,11 @@ public final class Fixture {
             stops++;
         }
 
-        public static void update(Context context, String title, String text) {
+        public static boolean update(Context context, String title, String text) {
             lastContext = context;
             updates++;
             lastText = title + "/" + text;
+            return true;
         }
     }
 
