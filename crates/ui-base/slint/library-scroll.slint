@@ -60,12 +60,18 @@ export component LibraryScroll inherits Rectangle {
             native.content-y = root.content-y;
         }
     }
-    changed content-height => {
-        if root.content-height > 0px && root.height > 0px { root.stop(); }
+    private property <bool> past-end: root.content-height > 0px && root.height > 0px
+        && native.content-y < Math.min(0px, root.height - root.content-height) - 1px;
+    // More items or a collapsing header must not end a fling: the page only
+    // moves when it is past the new end or has an offset still to take.
+    function resized() {
+        if root.content-height > 0px && root.height > 0px
+            && (root.past-end || root.content-y != root.last_reported_y) { root.stop(); }
     }
-    changed height => {
-        if root.content-height > 0px && root.height > 0px { root.stop(); }
-    }
+    changed content-height => { root.resized(); }
+    changed height => { root.resized(); }
+    // A fling that set off before the content shrank ends at the new end.
+    changed past-end => { if root.past-end && root.content-y == root.last_reported_y { root.stop(); } }
     native := Flickable {
         width: 100%; height: 100%;
         interactive: root.interactive;
