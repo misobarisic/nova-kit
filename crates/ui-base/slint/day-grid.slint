@@ -1,0 +1,189 @@
+import { Theme, InterfaceStyle, SettingsStyle } from "@NovaUiShared";
+import { SliderTouchArea } from "slider-touch.slint";
+import { ChartReadout } from "bar-chart.slint";
+
+// One step of the heat legend: its colour and what it stands for.
+export struct HeatLevel {
+    color: color,
+    label: string,
+}
+
+// A grid of days drawn by the application as one image, with labels, a chosen
+// cell, a heat legend and an optional readout. Cells count along the rows from
+// 0, so a cell is `row * columns + column`. A year is 12 rows of 31 days, or
+// 7 rows with a column for each week (`by-column`).
+//
+// The image covers `grid-width` x `grid-height`: cells of `cell` with `gap`
+// between them, transparent where there is no day. Draw it at those sizes
+// times the window's scale factor.
+export component DayGrid inherits Rectangle {
+    in property <image> source;
+    in property <int> columns: 31;
+    in property <int> rows: 12;
+    // Days run down the columns (one column a week) rather than along the rows.
+    in property <bool> by-column;
+    // Beside the rows and above the columns; an empty text leaves its place free.
+    in property <[string]> row-labels;
+    in property <[string]> column-labels;
+    // Which cells can be chosen; empty for all.
+    in property <[bool]> open;
+    in property <int> selected: -1;
+    in property <[HeatLevel]> levels;
+    // The line that names the chosen day; hidden while `title` is empty.
+    in property <string> title;
+    in property <string> detail;
+    in property <string> value;
+    // What the grid shows, for screen readers.
+    in property <string> label;
+    in property <length> gap: root.width < 600px ? 2px : 3px;
+    in property <length> max-cell: 32px;
+    // A host that routes its own keyboard focus rings the grid with `focused`
+    // and calls `move`; otherwise the grid takes native focus.
+    in property <bool> focused;
+    in property <bool> keyboard-focusable: true;
+    callback picked(int);
+
+    out property <length> cell: Math.clamp((root.width - root.side + root.gap) / Math.max(1, root.columns) - root.gap, 1px, root.max-cell);
+    out property <length> grid-width: root.columns * root.pitch - root.gap;
+    out property <length> grid-height: root.rows * root.pitch - root.gap;
+
+    private property <length> pitch: root.cell + root.gap;
+    private property <length> label-font: InterfaceStyle.tv ? 18px : root.width < 600px ? 11px : 12px;
+    private property <length> side: root.row-labels.length == 0 ? 0px
+        : InterfaceStyle.tv ? 56px : root.width < 600px ? 32px : 40px;
+    private property <length> head: root.column-labels.length == 0 ? 0px : InterfaceStyle.tv ? 28px : 20px;
+
+    pure function can-pick(i: int) -> bool {
+        return i >= 0 && i < root.rows * root.columns && (root.open.length == 0 || (i < root.open.length && root.open[i]));
+    }
+    public function pick(i: int) {
+        if i != root.selected && root.can-pick(i) { root.picked(i); }
+    }
+    // The cell `by` days on, in the order the days run.
+    pure function day(by: int) -> int {
+        let i = !root.by-column ? root.selected
+            : Math.mod(root.selected, root.columns) * root.rows + Math.floor(root.selected / root.columns);
+        let n = i + by;
+        return n < 0 || n >= root.rows * root.columns ? -1
+            : !root.by-column ? n : Math.mod(n, root.rows) * root.columns + Math.floor(n / root.rows);
+    }
+    // The same place `by` months or weeks on.
+    pure function across(by: int) -> int {
+        if !root.by-column { return root.selected + by * root.columns; }
+        let column = Math.mod(root.selected, root.columns) + by;
+        return column < 0 || column >= root.columns ? -1 : root.selected + by;
+    }
+    // One step right (1, 0) or down (0, 1), over the few cells that hold no day.
+    public function move(right: int, down: int) {
+        if root.selected < 0 {
+            root.pick(root.can-pick(0) ? 0 : root.columns * root.rows - 1);
+            return;
+        }
+        let days = root.by-column ? down : right;
+        let turns = root.by-column ? right : down;
+        if days != 0 {
+            root.pick(root.can-pick(root.day(days)) ? root.day(days)
+                : root.can-pick(root.day(2 * days)) ? root.day(2 * days)
+                : root.can-pick(root.day(3 * days)) ? root.day(3 * days) : root.day(4 * days));
+        } else if turns != 0 {
+            root.pick(root.can-pick(root.across(turns)) ? root.across(turns) : root.across(2 * turns));
+        }
+    }
+
+    min-width: 0px;
+    min-height: column.preferred-height;
+    forward-focus: key;
+
+    column := VerticalLayout {
+        alignment: start;
+        area := Rectangle {
+            height: root.head + root.grid-height;
+            for text[i] in root.column-labels: Text {
+                x: root.side + i * root.pitch; y: 0px;
+                text: text; color: Theme.current.text_muted; font-size: root.label-font;
+                accessible-role: none;
+            }
+            for text[i] in root.row-labels: Text {
+                x: 0px; y: root.head + i * root.pitch + (root.cell - self.height) / 2;
+                text: text; color: Theme.current.text_muted; font-size: root.label-font;
+                accessible-role: none;
+            }
+            days := Rectangle {
+                x: root.side; y: root.head; width: root.grid-width; height: root.grid-height;
+                accessible-role: slider;
+                accessible-label: root.label;
+                accessible-value: root.title + (root.value != "" ? ", " + root.value : "");
+                accessible-description: root.detail;
+                accessible-action-increment => { root.move(root.by-column ? 0 : 1, root.by-column ? 1 : 0); }
+                accessible-action-decrement => { root.move(root.by-column ? 0 : -1, root.by-column ? -1 : 0); }
+                Image { width: 100%; height: 100%; source: root.source; image-fit: fill; accessible-role: none; }
+                // White beyond the cell and dark within it, so the mark shows
+                // on the brightest heat too.
+                if root.selected >= 0: Rectangle {
+                    x: Math.mod(root.selected, root.columns) * root.pitch - 2px;
+                    y: Math.floor(root.selected / root.columns) * root.pitch - 2px;
+                    width: root.cell + 4px; height: self.width;
+                    border-radius: Math.min(6px, root.cell / 4 + 2px);
+                    border-width: 2px; border-color: Theme.current.focus_ring;
+                    Rectangle {
+                        x: 2px; y: 2px; width: root.cell; height: root.cell;
+                        border-radius: Math.max(0px, parent.border-radius - 2px);
+                        border-width: 1px; border-color: Theme.current.canvas;
+                    }
+                }
+                key := FocusScope {
+                    enabled: root.keyboard-focusable;
+                    key-pressed(e) => {
+                        let right = e.text == Key.RightArrow ? 1 : e.text == Key.LeftArrow ? -1 : 0;
+                        let down = e.text == Key.DownArrow ? 1 : e.text == Key.UpArrow ? -1 : 0;
+                        if right == 0 && down == 0 { return reject; }
+                        SettingsStyle.keyboard-mode = true;
+                        root.move(right, down);
+                        return accept;
+                    }
+                }
+                touch := SliderTouchArea {
+                    allow-vertical-pan: true;
+                    mouse-cursor: pointer;
+                    function choose() {
+                        if root.keyboard-focusable { SettingsStyle.keyboard-mode = false; key.focus(); }
+                        root.pick(Math.clamp(Math.floor(self.mouse-y / root.pitch), 0, root.rows - 1) * root.columns
+                            + Math.clamp(Math.floor(self.mouse-x / root.pitch), 0, root.columns - 1));
+                    }
+                    moved => { if self.pressed && self.adjusting { self.choose(); } }
+                    clicked => { if !self.vertical-pan { self.choose(); } }
+                }
+            }
+            property <bool> ringed: root.focused || (key.has-focus && SettingsStyle.keyboard-mode);
+            changed ringed => {
+                if self.ringed { SettingsStyle.reveal_control(root.absolute-position.y, root.height, false); }
+            }
+            if area.ringed: Rectangle {
+                x: -6px; y: -6px; width: root.side + root.grid-width + 12px; height: parent.height + 12px;
+                border-radius: 8px; border-width: 2px; border-color: Theme.current.focus_ring;
+            }
+        }
+        if root.levels.length > 0: Rectangle { height: 12px; }
+        if root.levels.length > 0: FlexboxLayout {
+            flex-wrap: wrap;
+            spacing-horizontal: 12px; spacing-vertical: 4px;
+            for level in root.levels: HorizontalLayout {
+                spacing: 6px;
+                Rectangle {
+                    width: 11px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2; width: 11px; height: 11px; border-radius: 3px;
+                        background: level.color;
+                        border-width: Theme.true_black ? 1px : 0px; border-color: Theme.current.border_soft;
+                    }
+                }
+                Text {
+                    text: level.label; color: Theme.current.text_muted;
+                    font-size: InterfaceStyle.tv ? 18px : 12px; vertical-alignment: center;
+                }
+            }
+        }
+        if root.title != "": Rectangle { height: 14px; }
+        if root.title != "": ChartReadout { title: root.title; detail: root.detail; value: root.value; }
+    }
+}

@@ -1,0 +1,85 @@
+import { Theme, Anim, InterfaceStyle } from "@NovaUiShared";
+
+// One part of a whole. `fraction` is its share; the bar divides itself by the
+// sum. `tone` is its colour role: 0 accent, 1 soft accent, 2 neutral, 3 what
+// is left over (free space), 4 bright.
+export struct SplitPart {
+    fraction: float,
+    tone: int,
+    name: string,
+    value: string,
+}
+
+// A bar of 2 to 5 parts with a gap between neighbours, and a legend that
+// names each part in the bar's order. A part with no share leaves the bar but
+// stays in the legend.
+export component SplitBar inherits Rectangle {
+    in property <[SplitPart]> parts;
+    in property <length> bar-height: 8px;
+    in property <bool> legend: true;
+    // What is divided, for screen readers.
+    in property <string> label;
+    pure function ink(tone: int) -> color {
+        return tone == 0 ? Theme.current.accent : tone == 1 ? Theme.current.accent_soft
+            : tone == 2 ? Theme.current.text_muted : tone == 3 ? Theme.current.control : Theme.current.text_primary;
+    }
+    private property <length> gap: 2px;
+    min-width: 0px;
+    min-height: column.preferred-height;
+    accessible-role: groupbox;
+    accessible-label: root.label;
+    column := VerticalLayout {
+        alignment: start;
+        Rectangle {
+            height: root.bar-height;
+            // Each part ends in a gap; the last one's lies past the edge.
+            HorizontalLayout {
+                x: 0px; width: root.width + root.gap;
+                for i in root.parts.length: Rectangle {
+                    property <float> share: Math.max(0, root.parts[i].fraction);
+                    animate share { duration: Anim.transition_fade; easing: ease-out; }
+                    horizontal-stretch: self.share;
+                    preferred-width: 0px;
+                    min-width: self.share > 0 ? 4px + root.gap : 0px;
+                    max-width: self.share > 0 ? 100000px : 0px;
+                    Rectangle {
+                        x: 0px; width: Math.max(0px, parent.width - root.gap); height: 100%;
+                        border-radius: Math.min(4px, Math.min(self.width, self.height) / 2);
+                        background: root.ink(root.parts[i].tone);
+                        border-width: root.parts[i].tone == 3 && Theme.true_black ? 1px : 0px;
+                        border-color: Theme.current.border_strong;
+                    }
+                }
+            }
+        }
+        if root.legend: Rectangle { height: 10px; }
+        if root.legend: VerticalLayout {
+            for part in root.parts: HorizontalLayout {
+                height: InterfaceStyle.tv ? 38px : 28px;
+                spacing: 10px;
+                accessible-role: text;
+                accessible-label: part.name + ", " + part.value;
+                Rectangle {
+                    width: 10px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2; width: 10px; height: 10px; border-radius: 3px;
+                        background: root.ink(part.tone);
+                        border-width: part.tone == 3 ? 1px : 0px;
+                        border-color: Theme.current.text_muted;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1; min-width: 0px;
+                    text: part.name; color: Theme.current.text_secondary;
+                    font-size: InterfaceStyle.tv ? 18px : 14px; vertical-alignment: center; overflow: elide;
+                    accessible-role: none;
+                }
+                Text {
+                    text: part.value; color: Theme.current.text_primary;
+                    font-size: InterfaceStyle.tv ? 18px : 14px; vertical-alignment: center;
+                    accessible-role: none;
+                }
+            }
+        }
+    }
+}

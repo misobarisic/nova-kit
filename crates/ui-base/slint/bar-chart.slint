@@ -1,0 +1,186 @@
+import { Theme, Anim, InterfaceStyle, SettingsStyle } from "@NovaUiShared";
+import { SliderTouchArea } from "slider-touch.slint";
+
+// One bar: `label` names it in the line below the chart ("Saturday 19
+// December"), `tick` stands under it (empty for none), `fraction` is its
+// height from 0 to 1 of the top line, `value` its amount as text and `detail`
+// a quiet second line.
+export struct ChartBar {
+    label: string,
+    tick: string,
+    fraction: float,
+    value: string,
+    detail: string,
+}
+
+// The line that names what is chosen in a chart. It keeps both its rows when
+// `detail` is empty, so choosing moves nothing below it.
+export component ChartReadout inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <string> value;
+    min-width: 0px;
+    height: InterfaceStyle.tv ? 60px : 44px;
+    accessible-role: none;
+    title-text := Text {
+        x: 0px; y: 0px;
+        width: Math.max(0px, root.width - value-text.width - 12px);
+        text: root.title; color: Theme.current.text_primary;
+        font-size: InterfaceStyle.tv ? 20px : 15px;
+        overflow: elide;
+        accessible-role: none;
+    }
+    value-text := Text {
+        x: root.width - self.width; y: 0px;
+        text: root.value; color: Theme.current.text_bright;
+        font-size: title-text.font-size; font-weight: 700;
+        accessible-role: none;
+    }
+    Text {
+        y: title-text.height + 3px; width: 100%;
+        text: root.detail; color: Theme.current.text_muted;
+        font-size: InterfaceStyle.tv ? 18px : 13px;
+        overflow: elide;
+        accessible-role: none;
+    }
+}
+
+// Bars over time with two grid lines and a readout. A tap, a sideways drag or
+// the left and right keys choose a bar; `picked` reports it and the owning
+// page updates `selected`. Made for 7 to about 31 bars.
+export component BarChart inherits Rectangle {
+    in property <[ChartBar]> bars;
+    in property <int> selected: -1;
+    // The two grid lines' amounts, at full and half height.
+    in property <string> axis-top;
+    in property <string> axis-half;
+    // What the chart shows, for screen readers.
+    in property <string> label;
+    in property <length> plot-height: 150px;
+    in property <bool> readout: true;
+    // A host that routes its own keyboard focus rings the plot with `focused`
+    // and calls `step`; otherwise the plot takes native focus.
+    in property <bool> focused;
+    in property <bool> keyboard-focusable: true;
+    callback picked(int);
+
+    public function pick(index: int) {
+        let i = Math.clamp(index, 0, root.bars.length - 1);
+        if root.bars.length > 0 && i != root.selected { root.picked(i); }
+    }
+    public function step(by: int) {
+        root.pick(root.selected >= 0 ? root.selected + by : by > 0 ? 0 : root.bars.length - 1);
+    }
+
+    private property <ChartBar> chosen: root.bars[root.selected];
+    private property <length> axis-font: InterfaceStyle.tv ? 18px : 12px;
+    private property <length> axis-width: root.axis-top == "" && root.axis-half == "" ? 0px
+        : Math.max(44px, Math.max(top-text.preferred-width, half-text.preferred-width) + 10px);
+    // Half the top line's text stands above the plot.
+    private property <length> plot-top: 9px;
+    private property <length> tick-height: InterfaceStyle.tv ? 30px : 22px;
+    private property <length> slot: plot.width / Math.max(1, root.bars.length);
+    private property <bool> thin: root.bars.length > 20;
+
+    // New heights ease over from the old ones. Bars that were not there before
+    // have none, so they grow from the base line.
+    private property <int> count: root.bars.length;
+    private property <bool> grown: true;
+    changed count => { root.grown = false; grow.start(); }
+    grow := Timer { interval: 1ms; running: false; triggered => { self.stop(); root.grown = true; } }
+
+    min-width: 0px;
+    height: root.plot-top + root.plot-height + root.tick-height + (root.readout ? 12px + line.height : 0px);
+    forward-focus: key;
+
+    top-text := Text {
+        x: root.axis-width - 10px - self.width; y: root.plot-top - self.height / 2;
+        text: root.axis-top; color: Theme.current.text_muted; font-size: root.axis-font;
+        accessible-role: none;
+    }
+    half-text := Text {
+        x: root.axis-width - 10px - self.width; y: root.plot-top + root.plot-height / 2 - self.height / 2;
+        text: root.axis-half; color: Theme.current.text_muted; font-size: root.axis-font;
+        accessible-role: none;
+    }
+    plot := Rectangle {
+        x: root.axis-width; y: root.plot-top;
+        width: Math.max(0px, root.width - root.axis-width); height: root.plot-height;
+        accessible-role: slider;
+        accessible-label: root.label;
+        accessible-value: root.chosen.label + (root.chosen.value != "" ? ", " + root.chosen.value : "");
+        accessible-description: root.chosen.detail;
+        accessible-action-increment => { root.step(1); }
+        accessible-action-decrement => { root.step(-1); }
+        Rectangle { y: 0px; height: 1px; background: Theme.current.border_soft; }
+        Rectangle { y: parent.height / 2; height: 1px; background: Theme.current.border_soft; }
+        Rectangle { y: parent.height; height: 1px; background: Theme.current.border_strong; }
+        for i in root.count: Rectangle {
+            property <bool> chosen: i == root.selected;
+            property <float> target: Math.clamp(root.bars[i].fraction, 0, 1);
+            property <float> level: root.grown ? self.target : 0;
+            animate level { duration: Anim.transition_fade; easing: ease-out; }
+            x: i * root.slot; width: root.slot; height: 100%;
+            Rectangle {
+                width: Math.clamp(root.thin ? parent.width - 2px : parent.width * 0.62, 1px, 24px);
+                height: Math.max(2px, parent.height * parent.level);
+                x: (parent.width - self.width) / 2; y: parent.height - self.height;
+                // An empty bar stays as a short mark on the base line.
+                property <bool> empty: parent.level <= 0;
+                border-top-left-radius: self.empty ? 0px : root.thin ? 2px : 4px;
+                border-top-right-radius: self.border-top-left-radius;
+                background: self.empty ? (parent.chosen ? Theme.current.text_muted : Theme.current.slider_track)
+                    : parent.chosen ? Theme.current.accent_soft : Theme.current.accent;
+            }
+            Text {
+                x: (parent.width - self.width) / 2; y: parent.height + root.tick-height - self.height;
+                text: root.bars[i].tick;
+                color: parent.chosen ? Theme.current.text_bright : Theme.current.text_muted;
+                font-size: root.axis-font; font-weight: parent.chosen ? 700 : 400;
+                accessible-role: none;
+            }
+        }
+        key := FocusScope {
+            enabled: root.keyboard-focusable;
+            key-pressed(e) => {
+                if e.text == Key.LeftArrow || e.text == Key.RightArrow {
+                    SettingsStyle.keyboard-mode = true;
+                    root.step(e.text == Key.RightArrow ? 1 : -1);
+                    return accept;
+                }
+                if e.text == Key.Home || e.text == Key.End {
+                    SettingsStyle.keyboard-mode = true;
+                    root.pick(e.text == Key.Home ? 0 : root.bars.length - 1);
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        // The names under the bars belong to the target too.
+        touch := SliderTouchArea {
+            height: parent.height + root.tick-height;
+            allow-vertical-pan: true;
+            mouse-cursor: pointer;
+            function choose() {
+                if root.keyboard-focusable { SettingsStyle.keyboard-mode = false; key.focus(); }
+                root.pick(Math.floor(self.mouse-x / Math.max(1px, root.slot)));
+            }
+            moved => { if self.pressed && self.adjusting { self.choose(); } }
+            clicked => { if !self.vertical-pan { self.choose(); } }
+        }
+        property <bool> ringed: root.focused || (key.has-focus && SettingsStyle.keyboard-mode);
+        changed ringed => {
+            if self.ringed { SettingsStyle.reveal_control(root.absolute-position.y, root.height, false); }
+        }
+        if plot.ringed: Rectangle {
+            x: -6px; y: -6px; width: parent.width + 12px; height: parent.height + 12px;
+            border-radius: 6px; border-width: 2px; border-color: Theme.current.focus_ring;
+        }
+    }
+    line := ChartReadout {
+        visible: root.readout;
+        x: 0px; y: root.plot-top + root.plot-height + root.tick-height + 12px;
+        width: 100%;
+        title: root.chosen.label; detail: root.chosen.detail; value: root.chosen.value;
+    }
+}

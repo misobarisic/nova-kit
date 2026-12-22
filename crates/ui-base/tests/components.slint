@@ -1,5 +1,7 @@
+import { BarChart, ChartReadout } from "@NovaUiBase/bar-chart.slint";
 import { CategoryRow } from "@NovaUiBase/category-row.slint";
 import { ControlTouchArea } from "@NovaUiBase/control-input.slint";
+import { DayGrid } from "@NovaUiBase/day-grid.slint";
 import { Dropdown } from "@NovaUiBase/dropdown.slint";
 import { FeedbackProgress } from "@NovaUiBase/feedback-motion.slint";
 import { LibraryFilterChip } from "@NovaUiBase/filter-chip.slint";
@@ -11,10 +13,13 @@ import { MenuItem } from "@NovaUiBase/menu-item.slint";
 import { ChoiceDialog } from "@NovaUiBase/choice-dialog.slint";
 import { ActionDialog } from "@NovaUiBase/action-dialog.slint";
 import { PagerGlide } from "@NovaUiBase/pager-glide.slint";
+import { RankRow } from "@NovaUiBase/rank-row.slint";
 import { ScrollView } from "@NovaUiBase/scrollview.slint";
 import { SearchField } from "@NovaUiBase/searchfield.slint";
+import { SelectionBar, SelectionHeader } from "@NovaUiBase/selection-bar.slint";
 import { PillButton, ToggleSwitch, AddonIconButton, AddonRowCard, MiniSlider, Segmented, SectionHeader, ValueBox, SettingsLink, SettingsCard, SettingsBackButton, SettingsHeader, SettingsInput } from "@NovaUiBase/settings-controls.slint";
 import { SliderTouchArea } from "@NovaUiBase/slider-touch.slint";
+import { SplitBar } from "@NovaUiBase/split-bar.slint";
 import { TouchRail } from "@NovaUiBase/touch-rail.slint";
 import { NumericSetting, CacheDiskToggle, CacheDiskLimit, CacheCompressionToggle, CacheFormatControl, CacheQualityControl, CacheResolutionControl, CacheMemoryControl, CacheClearControl } from "@NovaUiBase/cache-settings-controls.slint";
 export component ComponentsSmoke inherits Window {
@@ -30,6 +35,24 @@ export component ComponentsSmoke inherits Window {
         LibraryFilterChip { label: "Reading"; tonal: true; count: "8"; chip-height: 36px; }
         CategoryRow { lead: "All"; labels: ["Reading", "Done"]; counts: [3, 2, 1]; selected: -1; }
         CategoryRow { track: true; labels: ["Reading", "Done"]; keyboard-focusable: true; }
+        CategoryRow { labels: ["Reading", "Done"]; busy: [true, false]; }
+        BarChart {
+            label: "Time by day"; axis-top: "4 h"; axis-half: "2 h"; selected: 0;
+            bars: [{ label: "Saturday", tick: "Sat", fraction: 0.6, value: "2 h", detail: "Title" }];
+            picked(i) => { self.selected = i; }
+        }
+        ChartReadout { title: "Saturday"; value: "2 h"; }
+        RankRow { with-poster: true; name: "Title"; value: "2 h"; detail: "Movie"; fraction: 1; clickable: true; }
+        RankRow { compact: true; name: "Drama"; value: "2 h"; fraction: 0.5; }
+        SplitBar { parts: [{ fraction: 0.4, tone: 0, name: "Series", value: "2 h" }, { fraction: 0.6, tone: 2, name: "Movies", value: "3 h" }]; }
+        DayGrid {
+            row-labels: ["Jan"]; rows: 1; open: [true]; selected: 0; title: "1 January"; value: "2 h";
+            levels: [{ color: #4d3a92, label: "under 1 h" }];
+            picked(i) => { self.selected = i; }
+        }
+        DayGrid { by-column: true; rows: 7; columns: 53; column-labels: ["Jan"]; }
+        SelectionHeader { count: 3; hidden-count: 1; }
+        SelectionBar { shown: true; count-text: "3 selected"; actions: [{ label: "Remove", danger: true, enabled: true }]; }
         SettingsCard {}
         MenuSheet {}
         MenuItem { label: "Reading"; icon: "M5 12h14"; selected: true; }

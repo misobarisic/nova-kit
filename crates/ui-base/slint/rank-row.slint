@@ -1,0 +1,156 @@
+import { Theme, Anim, InterfaceStyle, SettingsStyle } from "@NovaUiShared";
+import { Cinema } from "cinema.slint";
+import { ControlTouchArea } from "control-input.slint";
+import { IcImage } from "icons.slint";
+
+component RankBar inherits Rectangle {
+    in property <float> fraction;
+    accessible-role: none;
+    Rectangle {
+        private property <float> level: Math.clamp(root.fraction, 0, 1);
+        animate level { duration: Anim.transition_fade; easing: ease-out; }
+        x: 0px; height: 100%;
+        width: root.fraction > 0 ? Math.max(3px, parent.width * self.level) : 0px;
+        // Flat where the bars line up, round at the end that differs.
+        border-top-right-radius: Math.min(4px, root.height / 2);
+        border-bottom-right-radius: self.border-top-right-radius;
+        background: Theme.current.accent;
+    }
+}
+
+// One entry of a ranked list: a name, an amount and a thin bar against the
+// first entry. Two shapes: a poster row with a quiet line of detail, or
+// (`compact`) one line with the name before the bar. `divider` draws the
+// hairline above every row but the first.
+export component RankRow inherits Rectangle {
+    in property <image> poster;
+    // Keep the poster's place, with a quiet tile while there is no picture.
+    in property <bool> with-poster: root.poster.width > 0;
+    in property <string> name;
+    in property <string> value;
+    in property <string> detail;
+    // 0..1 of the longest bar.
+    in property <float> fraction;
+    in property <bool> compact;
+    // The compact shape's name column; the same for every row of a list.
+    in property <length> name-width: InterfaceStyle.tv ? 160px : 104px;
+    // Side padding, for a row that lies on a card.
+    in property <length> inset: 0px;
+    in property <bool> divider: !root.compact && root.y > 0;
+    // Off, the row is plain text and takes no focus.
+    in property <bool> clickable;
+    in property <bool> focused: false;
+    callback clicked();
+
+    private property <length> poster-width: root.with-poster && !root.compact ? 40px : 0px;
+    private property <length> text-left: root.inset + (root.poster-width > 0px ? root.poster-width + 14px : 0px);
+    private property <bool> ringed: root.clickable && (root.focused || (key.has-focus && SettingsStyle.keyboard-mode));
+    changed ringed => {
+        if self.ringed { SettingsStyle.reveal_control(root.absolute-position.y, root.height, false); }
+    }
+
+    min-width: 0px;
+    min-height: root.compact ? (InterfaceStyle.tv ? 44px : root.clickable ? 44px : 30px)
+        : Math.max(root.poster-width > 0px ? 78px : root.clickable ? 44px : 0px, column.preferred-height + 18px);
+    private property <string> spoken: root.value == "" ? root.name : root.name + ", " + root.value;
+    forward-focus: key;
+
+    if root.divider: Rectangle { x: root.text-left; y: 0px; width: parent.width - self.x; height: 1px; background: Cinema.line; }
+    if !root.clickable: Rectangle {
+        accessible-role: text;
+        accessible-label: root.spoken;
+        accessible-description: root.detail;
+    }
+    if root.clickable: Rectangle {
+        accessible-role: button;
+        accessible-label: root.spoken;
+        accessible-description: root.detail;
+        accessible-action-default => { root.clicked(); }
+        // The wash and the ring reach past text that has no padding of its own.
+        x: root.inset > 0px ? 2px : -8px; y: 2px; width: parent.width - 2 * self.x; height: parent.height - 4px;
+        border-radius: Cinema.r-sm;
+        background: touch.feedback-active ? Theme.current.hover_subtle : transparent;
+        animate background { duration: Anim.hover_fast; }
+        border-width: root.ringed ? 2px : 0px;
+        border-color: Theme.current.focus_ring;
+    }
+    if root.poster-width > 0px: Rectangle {
+        x: root.inset; y: (parent.height - self.height) / 2;
+        width: root.poster-width; height: self.width * 1.5;
+        border-radius: Math.min(Cinema.r-xs, Theme.card_corner_radius);
+        clip: true;
+        background: Theme.current.control;
+        border-width: Theme.true_black && root.poster.width == 0 ? 1px : 0px; border-color: Theme.current.control_border;
+        if root.poster.width == 0: IcImage {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            width: 18px; height: 18px; fill: Theme.current.text_disabled;
+        }
+        if root.poster.width > 0: Image { width: 100%; height: 100%; source: root.poster; image-fit: cover; }
+    }
+    column := VerticalLayout {
+        visible: !root.compact;
+        x: root.text-left; y: (parent.height - self.height) / 2;
+        width: Math.max(0px, parent.width - root.text-left - root.inset);
+        height: self.preferred-height;
+        HorizontalLayout {
+            spacing: 10px;
+            Text {
+                horizontal-stretch: 1; min-width: 0px;
+                text: root.name; color: Theme.current.text_primary;
+                font-size: InterfaceStyle.tv ? 20px : 15px; overflow: elide;
+                accessible-role: none;
+            }
+            Text {
+                text: root.value; color: Theme.current.text_bright;
+                font-size: InterfaceStyle.tv ? 18px : 14px; font-weight: 700;
+                vertical-alignment: bottom;
+                accessible-role: none;
+            }
+        }
+        Rectangle { height: 7px; }
+        RankBar { height: 6px; fraction: root.fraction; }
+        if root.detail != "": Rectangle { height: 5px; }
+        if root.detail != "": Text {
+            text: root.detail; color: Theme.current.text_muted;
+            font-size: InterfaceStyle.tv ? 18px : 13px; overflow: elide;
+            accessible-role: none;
+        }
+    }
+    if root.compact: HorizontalLayout {
+        padding-left: root.inset; padding-right: root.inset; spacing: 12px;
+        Text {
+            width: root.name-width;
+            text: root.name; color: Theme.current.text_secondary;
+            font-size: InterfaceStyle.tv ? 18px : 14px; overflow: elide; vertical-alignment: center;
+            accessible-role: none;
+        }
+        Rectangle {
+            horizontal-stretch: 1; min-width: 0px;
+            RankBar { y: (parent.height - self.height) / 2; height: 8px; fraction: root.fraction; }
+        }
+        Text {
+            // Amounts of one length keep the bars' tracks alike.
+            min-width: 76px;
+            text: root.value; color: Theme.current.text_primary;
+            font-size: InterfaceStyle.tv ? 18px : 14px;
+            horizontal-alignment: right; vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+    key := FocusScope {
+        enabled: root.clickable;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") && !e.repeat {
+                SettingsStyle.keyboard-mode = true;
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := ControlTouchArea {
+        enabled: root.clickable;
+        mouse-cursor: root.clickable ? pointer : default;
+        clicked => { SettingsStyle.keyboard-mode = false; root.clicked(); }
+    }
+}

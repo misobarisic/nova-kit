@@ -47,7 +47,40 @@ Other apps can provide a compatible source or compiled host contract.
 `CategoryRow` is a library's category row in two looks, Underline and Sliding
 track (`track`). It scrolls itself, follows a page swipe through `live`, `way`
 and `progress`, and glides to a pick; hosts supply the names, counts and
-selected index.
+selected index. `busy` marks the categories whose source is still searching;
+the mark takes no room, so names do not move when it comes or goes.
+
+### Charts and lists of amounts
+
+These draw what the host has already worked out: fractions, colours by role and
+finished texts. `picked` reports a choice and the page updates `selected`. Each
+takes native focus, or a host that routes its own keys turns
+`keyboard-focusable` off, sets `focused` and calls `step` or `move`.
+
+- `BarChart` (`bar-chart.slint`) draws `ChartBar`s (label, tick, fraction, value,
+  detail) over two grid lines, with the chosen bar named below. It is made for 7
+  to about 31 bars; leave `tick` empty where names would not fit. New heights
+  ease over, and bars that are new grow from the base line. `ChartReadout` is
+  the line below on its own.
+- `RankRow` (`rank-row.slint`) is one entry of a ranked list with a thin bar: a
+  poster row, or one line with `compact`. `with-poster` keeps the poster's place
+  while there is no picture. It takes focus and clicks only when `clickable`.
+- `SplitBar` (`split-bar.slint`) divides a bar between 2 to 5 `SplitPart`s, with
+  a gap between neighbours and a legend in the same order. `tone` is a colour
+  role, not a colour.
+- `DayGrid` (`day-grid.slint`) shows an image the host renders at `grid-width` x
+  `grid-height` (cells of `cell`, `gap` apart) times the scale factor, so a year
+  is one element rather than 372. It adds the labels, the chosen cell, the
+  `HeatLevel` legend and a readout. `open` lists the cells that hold a day.
+
+### Selecting several items
+
+`SelectionBar` (`selection-bar.slint`) lies over the whole page and shows
+`SelectionAction`s along the bottom edge, or in a floating bar from 720px
+(`floating`). It moves in and out with `shown`, so keep it in place instead of
+creating it on demand. `bar-top`, `bar-left` and `bar-span` place a menu or a
+message above it. `SelectionHeader` is the page's title row meanwhile: close, the
+count and Select all.
 
 ### Cinema look
 
