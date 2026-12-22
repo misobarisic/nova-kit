@@ -16,6 +16,7 @@ Shared Rust crates for the Nova applications, under GPL-3.0-or-later.
 | `nova-backup` | The portable backup ZIP/JSON container: manifest, limits, checksums and strict decoding behind an application `Schema` |
 | `nova-update` | The in-app updater: GitHub release checks, the per-device file choice, SHA-256-verified downloads, the Android installer handoff, the Windows portable-zip swap and the AppImage replace, behind an application `Host` |
 | `nova-android` | Android JNI glue: the retained Application context, class lookup, headless bootstrap, exception clearing, the download foreground service state machine and its rendered Java source, and the pending-request slot |
+| `nova-diagnostics` | Tracing setup, the saved rotating log with credential redaction, the Android panic hook, why the app last closed, the cold-start timeline and the connectivity probe, behind an application `Product` |
 
 Download jobs keep their media/episode fields; the download schema is not
 generalized.
@@ -253,6 +254,26 @@ needs `REQUEST_INSTALL_PACKAGES` and the provider entry). Windows applications
 call `swap::helper_main` first in `main`: the new executable runs as the swap
 helper. Linux applications call `appimage::wait_for_previous_instance` before
 opening their database. Each start removes leftovers of an earlier update.
+
+## Diagnostics
+
+An application describes itself once in a `nova_diagnostics::Product` (names,
+version, log file name, logcat tags, the variable that enables the startup
+timeline, and its data folder) and calls, in this order: `startup_trace::begin`
+as the first line of its entry point, `init` before anything can log or panic,
+and once the data folder is known `last_exit::begin` and then `log_file::start`.
+Android jobs that start without an Activity do the same without the timeline.
+
+Everything on disk keeps the names both applications already use, so an update
+loses nothing: `logs/<log_name>.log` with one rotated `.log.1` of at most 2 MB
+each, and `session.json`, `last-panic.json` and `last-exit.json` in the data
+folder. Credentials in URLs and bearer tokens are removed before a line reaches
+the file, which the user may share.
+
+The wording stays in the application: `last_exit::entry` asks for each sentence
+through a closure over `last_exit::Text`, and `connectivity::start` reports
+changes to a closure that publishes them on the UI thread. The Logs page is not
+part of the crate.
 
 ## Development
 

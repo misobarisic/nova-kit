@@ -1,0 +1,25 @@
+[package]
+name = "nova-diagnostics"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+repository.workspace = true
+description = "Diagnostics shared by the Nova applications: tracing setup, the saved log, the panic hook, why the app last closed on Android, the cold-start timeline and the connectivity probe"
+
+# Everything is plain Rust and runs in host tests, except the logcat writer and
+# the JNI calls behind `last_exit`, which exist on Android only.
+
+[dependencies]
+# Local time zone on every platform, also with other threads running.
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+nova-android = { path = "../android", features = ["jni"] }

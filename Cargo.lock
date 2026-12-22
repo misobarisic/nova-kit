@@ -3446,6 +3446,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-diagnostics"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "jni 0.21.1",
+ "libc",
+ "nova-android",
+ "serde",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "nova-download"
 version = "0.1.0"
 dependencies = [
