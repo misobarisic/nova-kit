@@ -203,12 +203,12 @@ export component CategoryRow inherits Rectangle {
     function place(i: int, left: length, w: length, chosen: bool) {
         if chosen && root.live {
             root.held = true;
-            hold.restart();
+            hold.start(); hold.restart();
         } else if chosen && root.sel-width > 0px && Anim.enabled {
             root.held = false;
             root.rightward = left > root.sel-left;
             root.gliding = true;
-            glide-end.restart();
+            glide-end.start(); glide-end.restart();
         }
         root.sel-index = i;
         root.sel-left = left;
