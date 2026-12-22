@@ -1,0 +1,268 @@
+import { Theme, Anim, InterfaceStyle, SettingsStyle } from "@NovaUiShared";
+import { Cinema } from "cinema.slint";
+import { ControlTouchArea } from "control-input.slint";
+import { FeedbackProgress } from "feedback-motion.slint";
+import { IcClose } from "icons.slint";
+
+export struct SelectionAction {
+    icon: image,
+    label: string,
+    danger: bool,
+    enabled: bool,
+}
+
+component SelectionButton inherits Rectangle {
+    in property <SelectionAction> action;
+    // The icon above its label, rather than beside it.
+    in property <bool> stacked;
+    // Off while the bar leaves: it keeps its look but takes no input.
+    in property <bool> live;
+    in property <bool> focused;
+    callback activated();
+    private property <bool> dimmed;
+    function settle() { if root.live { root.dimmed = !root.action.enabled; } }
+    init => { root.settle(); }
+    changed action => { root.settle(); }
+    changed live => { root.settle(); }
+    private property <bool> usable: root.live && root.action.enabled;
+    private property <bool> ringed: root.usable && (root.focused || (key.has-focus && SettingsStyle.keyboard-mode));
+    private property <color> ink: root.action.danger ? Theme.current.text_destructive : Theme.current.text_primary;
+    private property <length> icon-size: InterfaceStyle.tv ? 28px : 22px;
+    private property <length> label-font: InterfaceStyle.tv ? 18px : root.stacked ? 13px : 14px;
+    horizontal-stretch: 1; preferred-width: 0px; min-width: 0px;
+    background: touch.feedback-active && root.usable ? Theme.current.control : transparent;
+    animate background { duration: Anim.hover_fast; }
+    accessible-role: button;
+    accessible-label: root.action.label;
+    accessible-enabled: root.usable;
+    accessible-action-default => { if root.usable { root.activated(); } }
+    face := Rectangle {
+        opacity: root.dimmed ? 0.45 : 1;
+        private property <length> gap: root.stacked ? 5px : 8px;
+        private property <length> label-width: Math.min(name.preferred-width,
+            Math.max(0px, self.width - 8px - (root.stacked ? 0px : root.icon-size + self.gap)));
+        private property <length> lead: (self.width - root.icon-size - self.gap - self.label-width) / 2;
+        private property <length> lift: (self.height - root.icon-size - self.gap - name.preferred-height) / 2;
+        Image {
+            x: root.stacked ? (parent.width - self.width) / 2 : face.lead;
+            y: root.stacked ? face.lift : (parent.height - self.height) / 2;
+            width: root.icon-size; height: root.icon-size; image-fit: contain;
+            source: root.action.icon; colorize: root.ink;
+            accessible-role: none;
+        }
+        name := Text {
+            x: root.stacked ? (parent.width - self.width) / 2 : face.lead + root.icon-size + face.gap;
+            y: root.stacked ? face.lift + root.icon-size + face.gap : (parent.height - self.height) / 2;
+            width: face.label-width; height: self.preferred-height;
+            text: root.action.label; color: root.ink;
+            font-size: root.label-font; overflow: elide;
+            accessible-role: none;
+        }
+    }
+    key := FocusScope {
+        enabled: root.usable;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") && !e.repeat {
+                SettingsStyle.keyboard-mode = true;
+                root.activated();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := ControlTouchArea {
+        enabled: root.usable;
+        mouse-cursor: pointer;
+        clicked => { SettingsStyle.keyboard-mode = false; root.activated(); }
+    }
+    if root.ringed: Rectangle {
+        x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
+        border-radius: Cinema.r-sm; border-width: 2px; border-color: Theme.current.focus_ring;
+    }
+}
+
+// The actions for several selected items, along the bottom edge on a phone
+// and as a floating bar where there is room (`floating`). Lay it over the
+// whole page and keep it there: it moves in and out with `shown`, and lets
+// touches beside the bar through.
+export component SelectionBar inherits Rectangle {
+    in property <bool> shown;
+    in property <[SelectionAction]> actions;
+    // As "3 selected", for a page that does not show it in a header.
+    in property <string> count-text;
+    in property <bool> floating: root.width >= 720px;
+    in property <length> bar-width: 520px;
+    in property <length> safe-bottom;
+    in property <length> safe-left;
+    in property <length> safe-right;
+    // A host that routes its own keyboard focus rings an action with this.
+    in property <int> focused: -1;
+    callback activated(int);
+    // Where the bar rests, to place a menu or a message above it.
+    out property <length> bar-top: root.height - root.bar-height - (root.floating ? root.safe-bottom + root.margin : 0px);
+    out property <length> bar-left: root.floating ? root.safe-left + (root.room - root.bar-span) / 2 : 0px;
+    out property <length> bar-span: root.floating ? Math.min(root.bar-width, Math.max(0px, root.room - 24px)) : root.width;
+
+    // The count stays as it was while the bar leaves.
+    private property <string> said;
+    init => { root.said = root.count-text; }
+    changed count-text => { if root.shown { root.said = root.count-text; } }
+    changed shown => { if root.shown { root.said = root.count-text; } }
+
+    private property <length> room: root.width - root.safe-left - root.safe-right;
+    private property <length> margin: root.width >= 720px ? 24px : 12px;
+    private property <length> count-width: root.said == "" ? 0px : Math.min(count-measure.preferred-width + 24px, root.bar-span / 3);
+    private property <bool> count-above: root.said != "" && !root.floating;
+    private property <bool> stacked: !root.floating
+        || (root.bar-span - root.count-width) / Math.max(1, root.actions.length) < (InterfaceStyle.tv ? 150px : 118px);
+    private property <length> row-height: InterfaceStyle.tv ? 88px : root.stacked ? 68px : 54px;
+    private property <length> bar-height: root.row-height + (root.count-above ? 28px : 0px)
+        + (root.floating ? 0px : root.safe-bottom);
+    count-measure := Text { visible: false; text: root.said; font-size: 15px; font-weight: 700; accessible-role: none; }
+    slide := FeedbackProgress {
+        active: root.shown;
+        motion: Anim.transition_fade > 0ms;
+        duration: Anim.transition_fade;
+    }
+    visible: root.shown || slide.value > 0;
+
+    Rectangle {
+        x: root.bar-left; y: root.bar-top + (1 - slide.value) * 24px;
+        width: root.bar-span; height: root.bar-height;
+        opacity: slide.value;
+        background: Theme.current.card;
+        border-radius: root.floating ? Math.min(Cinema.r-lg, Theme.card_corner_radius + 4px) : 0px;
+        border-width: root.floating ? 1px : 0px;
+        border-color: Theme.current.border_strong;
+        drop-shadow-offset-y: root.floating ? 8px : 0px;
+        drop-shadow-blur: root.floating ? 24px : 0px;
+        drop-shadow-color: root.floating ? Theme.current.scrim_shadow : transparent;
+        accessible-role: groupbox;
+        accessible-label: root.said != "" ? root.said : @tr("Selection actions");
+        TouchArea { enabled: root.shown; }
+        if !root.floating: Rectangle { y: 0px; height: 1px; background: Theme.current.border_medium; }
+        if root.said != "": Text {
+            x: root.floating ? 16px : root.safe-left; y: root.floating ? 0px : 8px;
+            width: root.floating ? root.count-width - 16px : root.room;
+            height: root.floating ? parent.height : 20px;
+            text: root.said; color: Theme.current.text_bright;
+            font-size: root.floating ? 15px : 13px; font-weight: 700;
+            horizontal-alignment: root.floating ? left : center; vertical-alignment: center; overflow: elide;
+            accessible-role: none;
+        }
+        Rectangle {
+            x: root.floating ? root.count-width : root.safe-left;
+            y: root.count-above ? 28px : 0px;
+            width: root.floating ? parent.width - self.x : root.room; height: root.row-height;
+            border-radius: parent.border-radius;
+            clip: root.floating;
+            HorizontalLayout {
+                for i in root.actions.length: SelectionButton {
+                    action: root.actions[i];
+                    stacked: root.stacked;
+                    live: root.shown;
+                    focused: root.focused == i;
+                    activated => { root.activated(i); }
+                }
+            }
+        }
+    }
+}
+
+// The page's title row while items are being selected: close, how many, and
+// Select all.
+export component SelectionHeader inherits Rectangle {
+    in property <int> count;
+    // Selected items the current view does not show.
+    in property <int> hidden-count;
+    // Off once everything here is selected.
+    in property <bool> can-select-all: true;
+    // A host that routes its own keyboard focus rings 0 close, 1 select all.
+    in property <int> focused: -1;
+    callback closed();
+    callback select-all();
+    private property <length> target: InterfaceStyle.tv ? 56px : 44px;
+    private property <bool> close-ring: root.focused == 0 || (close-key.has-focus && SettingsStyle.keyboard-mode);
+    private property <bool> all-ring: root.can-select-all && (root.focused == 1 || (all-key.has-focus && SettingsStyle.keyboard-mode));
+    min-width: 0px;
+    height: root.target;
+    forward-focus: close-key;
+    close := Rectangle {
+        x: 0px; width: root.target; height: root.target;
+        border-radius: Math.min(Theme.button_corner_radius, self.height / 2);
+        background: close-touch.feedback-active ? Theme.current.control_hover : Theme.current.control;
+        animate background { duration: Anim.hover_fast; }
+        border-width: root.close-ring ? 2px : Theme.true_black ? 1px : 0px;
+        border-color: root.close-ring ? Theme.current.focus_ring : Theme.current.control_border;
+        accessible-role: button;
+        accessible-label: @tr("Close selection");
+        accessible-action-default => { root.closed(); }
+        IcClose {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            width: 22px; height: 22px; fill: Theme.current.text_primary;
+        }
+        close-key := FocusScope {
+            key-pressed(e) => {
+                if (e.text == Key.Return || e.text == " ") && !e.repeat {
+                    SettingsStyle.keyboard-mode = true;
+                    root.closed();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        close-touch := ControlTouchArea {
+            mouse-cursor: pointer;
+            clicked => { SettingsStyle.keyboard-mode = false; root.closed(); }
+        }
+    }
+    VerticalLayout {
+        x: close.width + 12px; width: Math.max(0px, all.x - self.x - 8px);
+        alignment: center;
+        Text {
+            text: @tr("{} selected", root.count);
+            color: Theme.current.text_bright; font-size: InterfaceStyle.tv ? 26px : 19px; font-weight: 700;
+            overflow: elide;
+        }
+        if root.hidden-count > 0: Text {
+            text: @tr("{} not shown here", root.hidden-count);
+            color: Theme.current.text_secondary; font-size: InterfaceStyle.tv ? 18px : 13px;
+            overflow: elide;
+        }
+    }
+    all := Rectangle {
+        // The text ends at the row's edge; the target reaches past it.
+        x: root.width - all-text.preferred-width - 8px; width: all-text.preferred-width + 16px; height: root.target;
+        border-radius: Cinema.r-sm;
+        background: all-touch.feedback-active ? Theme.current.hover_subtle : transparent;
+        animate background { duration: Anim.hover_fast; }
+        border-width: root.all-ring ? 2px : 0px; border-color: Theme.current.focus_ring;
+        opacity: root.can-select-all ? 1 : 0.45;
+        accessible-role: button;
+        accessible-label: all-text.text;
+        accessible-enabled: root.can-select-all;
+        accessible-action-default => { if root.can-select-all { root.select-all(); } }
+        all-text := Text {
+            text: @tr("Select all"); color: Theme.current.accent_soft;
+            font-size: InterfaceStyle.tv ? 20px : 14px; font-weight: 700;
+            horizontal-alignment: center; vertical-alignment: center;
+            accessible-role: none;
+        }
+        all-key := FocusScope {
+            enabled: root.can-select-all;
+            key-pressed(e) => {
+                if (e.text == Key.Return || e.text == " ") && !e.repeat {
+                    SettingsStyle.keyboard-mode = true;
+                    root.select-all();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        all-touch := ControlTouchArea {
+            enabled: root.can-select-all;
+            mouse-cursor: pointer;
+            clicked => { SettingsStyle.keyboard-mode = false; root.select-all(); }
+        }
+    }
+}
