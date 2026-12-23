@@ -118,6 +118,7 @@ pub struct Opened {
 
 /// A documents class.
 pub struct Documents {
+    #[cfg_attr(not(feature = "jni"), allow(dead_code))]
     class: crate::JavaClass,
 }
 
