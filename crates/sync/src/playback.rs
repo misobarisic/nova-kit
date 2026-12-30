@@ -1,7 +1,7 @@
 //! A separate, ephemeral control protocol on the existing iroh endpoint.
 //! Never put live playback state or source locations into the record store.
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,14 @@ pub const ALPN: &[u8] = b"nova/playback/5";
 const MAX_FRAME: usize = 256 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(15);
 const MEMBERSHIP_POLL: Duration = Duration::from_millis(100);
+/// Bound a dial separately from the request it carries. After a phone sleeps
+/// the first dial often runs over a dead relay or network path; waiting out the
+/// whole request timeout there delays the retry that would succeed. Nothing has
+/// been sent while dialing, so giving up early can never repeat a command.
+/// Repeated failures get longer, so a slow but working link can still connect.
+fn dial_timeout(failures: u32) -> Duration {
+    Duration::from_secs(if failures < 2 { 4 } else { 8 })
+}
 pub(crate) fn request_timeout(request: &Request) -> Duration {
     if matches!(
         request,
@@ -68,13 +76,52 @@ struct History {
 struct ClientConnection {
     connection: tokio::sync::Mutex<Option<Connection>>,
     retired: AtomicBool,
+    /// Consecutive failed dials, see [`dial_timeout`].
+    dial_failures: AtomicU32,
 }
 impl ClientConnection {
     fn new(connection: Option<Connection>) -> Self {
         Self {
             connection: tokio::sync::Mutex::new(connection),
             retired: AtomicBool::new(false),
+            dial_failures: AtomicU32::new(0),
         }
+    }
+
+    async fn dial(&self, endpoint: &Endpoint, peer: EndpointId) -> Result<Connection> {
+        let failures = self.dial_failures.load(Ordering::Relaxed);
+        let started = Instant::now();
+        let result = tokio::time::timeout(
+            dial_timeout(failures),
+            endpoint.connect(
+                EndpointAddr::from(peer),
+                crate::configuration::protocol().playback,
+            ),
+        )
+        .await
+        .context("playback dial timed out")
+        .and_then(|result| result.context("connect playback peer"));
+        let failures = if result.is_ok() {
+            0
+        } else {
+            failures.saturating_add(1)
+        };
+        self.dial_failures.store(failures, Ordering::Relaxed);
+        let duration_ms = started.elapsed().as_millis();
+        let peer = peer.to_string();
+        let peer = crate::short_id(&peer);
+        // Log changes at info for the saved log; an offline device that keeps
+        // being retried must not fill it.
+        match &result {
+            Ok(_) => tracing::info!(peer, duration_ms, "playback connected"),
+            Err(error) if failures == 1 => {
+                tracing::info!(peer, duration_ms, %error, "playback dial failed")
+            }
+            Err(error) => {
+                tracing::debug!(peer, duration_ms, failures, %error, "playback dial failed again")
+            }
+        }
+        result
     }
 }
 type ClientSlot = Arc<ClientConnection>;
@@ -560,7 +607,7 @@ impl PlaybackService {
                 let mut cached = slot.connection.lock().await;
                 ensure!(!slot.retired.load(Ordering::Acquire), "playback controller detached");
                 if cached.as_ref().is_some_and(|c| c.close_reason().is_some()) { *cached = None; }
-                if cached.is_none() { *cached = Some(endpoint.connect(EndpointAddr::from(peer), crate::configuration::protocol().playback).await.context("connect playback peer")?); }
+                if cached.is_none() { *cached = Some(slot.dial(endpoint, peer).await?); }
                 if slot.retired.load(Ordering::Acquire) {
                     if let Some(connection) = cached.take() { connection.close(0u32.into(), b"controller detached during dial"); }
                     bail!("playback controller detached");
@@ -1085,6 +1132,42 @@ mod tests {
             Response::Error(PlaybackError::InvalidRequest)
         );
         assert_eq!(executions.load(Ordering::Relaxed), 3);
+    }
+
+    #[test]
+    fn dials_fail_fast_first_and_always_within_the_request_timeout() {
+        assert_eq!(dial_timeout(0), Duration::from_secs(4));
+        assert_eq!(dial_timeout(1), Duration::from_secs(4));
+        assert_eq!(dial_timeout(2), Duration::from_secs(8));
+        assert!(dial_timeout(u32::MAX) < TIMEOUT);
+    }
+
+    #[tokio::test]
+    async fn an_unanswered_dial_gives_up_early_and_the_next_one_connects() {
+        let controller = endpoint().await;
+        let receiver = endpoint().await;
+        let slot = ClientConnection::new(None);
+        // A socket that never replies stands in for a path that died in sleep.
+        let silent = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let lookup = iroh::address_lookup::MemoryLookup::new();
+        controller.address_lookup().unwrap().add(lookup.clone());
+        lookup.set_endpoint_info(
+            EndpointAddr::new(receiver.id()).with_ip_addr(silent.local_addr().unwrap()),
+        );
+        let started = Instant::now();
+        assert!(slot.dial(&controller, receiver.id()).await.is_err());
+        let elapsed = started.elapsed();
+        assert!(elapsed >= Duration::from_secs(3) && elapsed < Duration::from_secs(8));
+        assert_eq!(slot.dial_failures.load(Ordering::Relaxed), 1);
+
+        let accept = tokio::spawn({
+            let receiver = receiver.clone();
+            async move { receiver.accept().await.unwrap().await.unwrap() }
+        });
+        lookup.set_endpoint_info(receiver.addr());
+        slot.dial(&controller, receiver.id()).await.unwrap();
+        accept.await.unwrap();
+        assert_eq!(slot.dial_failures.load(Ordering::Relaxed), 0);
     }
 
     async fn endpoint() -> Endpoint {
