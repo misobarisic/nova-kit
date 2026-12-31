@@ -35,6 +35,7 @@ export component PillButton inherits Rectangle {
     accessible-role: button;
     accessible-label: label;
     accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
     width: Math.max(pill_lbl.preferred-width + (root.compact ? 20px : 28px), self.btn_min_width);
     height: root.wrap_label ? Math.max(InterfaceStyle.tv ? 56px : 44px, pill_lbl.preferred-height + 16px) : InterfaceStyle.tv ? 56px : 44px;
     border-radius: Math.min(Theme.button_corner_radius, Math.min(self.width, self.height) / 2);
@@ -134,6 +135,7 @@ export component ToggleSwitch inherits Rectangle {
     accessible-checkable: true;
     accessible-checked <=> root.checked;
     accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.checked = !root.checked; root.toggled(); } }
     callback toggled();
     width: InterfaceStyle.tv ? 76px : 44px;
     height: InterfaceStyle.tv ? 56px : 44px;
@@ -243,6 +245,7 @@ export component AddonIconButton inherits Rectangle {
     accessible-role: button;
     accessible-label: root.name;
     accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
     @children
     key_focus := FocusScope {
         enabled: root.enabled;
@@ -717,6 +720,8 @@ export component SettingsLink inherits Rectangle {
     accessible-id: root.destination-id;
     accessible-label: root.title;
     accessible-description: root.subtitle;
+    accessible-enabled: root.enabled && root.interactive;
+    accessible-action-default => { if root.enabled && root.interactive { root.picked(); } }
     height: Math.max(72px, 28px + link_measure.preferred-height);
     Rectangle {
         height: 0px; clip: true;

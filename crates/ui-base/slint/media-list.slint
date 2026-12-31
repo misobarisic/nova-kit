@@ -197,6 +197,7 @@ export component MediaRow inherits Rectangle {
     accessible-role: button;
     accessible-label: root.title;
     accessible-description: root.tag != "" ? root.tag + " · " + root.subtitle : root.subtitle;
+    accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
     private property <length> poster-w: InterfaceStyle.tv ? (root.large-poster ? 60px : 52px) : (root.large-poster ? 44px : 40px);
     min-height: Math.max(row_body.preferred-height,

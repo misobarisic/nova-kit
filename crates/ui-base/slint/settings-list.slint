@@ -74,6 +74,7 @@ export component SettingsNavRow inherits Rectangle {
     accessible-role: button;
     accessible-label: root.title;
     accessible-description: root.value != "" ? root.value : root.subtitle;
+    accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
     min-height: InterfaceStyle.tv ? 72px : (root.subtitle != "" ? 64px : 52px);
     opacity: root.enabled ? 1 : 0.45;
@@ -141,6 +142,7 @@ export component SettingsActionRow inherits Rectangle {
     accessible-role: button;
     accessible-label: root.label;
     accessible-description: root.subtitle;
+    accessible-enabled: root.enabled && !root.busy;
     accessible-action-default => { if root.enabled && !root.busy { root.clicked(); } }
     // Grows with wrapped text: the label and subtitle wrap on narrow screens.
     min-height: max(InterfaceStyle.tv ? 72px : (root.subtitle != "" ? 64px : 52px),
@@ -194,6 +196,7 @@ export component SettingsItemRow inherits Rectangle {
     accessible-role: button;
     accessible-label: root.title;
     accessible-description: root.subtitle;
+    accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
     min-height: InterfaceStyle.tv ? 80px : (root.leading == 3 ? 84px : 64px);
     forward-focus: surface;
