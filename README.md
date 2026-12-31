@@ -48,7 +48,11 @@ Other apps can provide a compatible source or compiled host contract.
 track (`track`). It scrolls itself, follows a page swipe through `live`, `way`
 and `progress`, and glides to a pick; hosts supply the names, counts and
 selected index. `busy` marks the categories whose source is still searching;
-the mark takes no room, so names do not move when it comes or goes.
+the mark takes no room, so names do not move when it comes or goes. For counts
+that change while the row is in use, `compact-counts` gives every badge one size
+("99+" over 99) and `stale` dims the ones about to be replaced. A changed count
+never re-centres the row; it only keeps the selected name in view, unless the
+row was scrolled by hand.
 
 ### Charts and lists of amounts
 

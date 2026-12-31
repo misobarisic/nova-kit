@@ -31,6 +31,11 @@ component CategoryTab inherits Rectangle {
     in property <bool> track;
     in property <string> label;
     in property <string> count;
+    // One badge size for every count; `open` (0-1) is how much of its space
+    // the row has made so far.
+    in property <bool> compact;
+    in property <float> open;
+    in property <bool> stale;
     in property <bool> busy;
     in property <bool> selected;
     // 0-1: how much of the highlight this name has, also halfway in a swipe.
@@ -43,10 +48,13 @@ component CategoryTab inherits Rectangle {
     private property <length> label-font: root.track ? 13px : 15px;
     private property <length> pad: root.track ? 13px : 1px;
     private property <length> gap: root.track ? 6px : 7px;
+    private property <string> shown: root.compact && root.count.to-float() > 99 ? "99+" : root.count;
     private property <length> badge-width: root.track ? count-measure.preferred-width
         : Math.max(22px, count-measure.preferred-width + 12px);
     private property <length> content-width: label-measure.preferred-width
-        + (root.count == "" ? 0px : root.gap + root.badge-width);
+        + root.count-space;
+    private property <length> count-space: root.compact ? root.open * (root.gap + root.badge-width)
+        : root.count == "" ? 0px : root.gap + root.badge-width;
     private property <length> lead: (root.width - root.content-width) / 2;
     // Empty categories stay reachable but step back.
     private property <color> resting: root.count == "0" ? Theme.current.text_muted : Theme.current.text_secondary;
@@ -60,7 +68,7 @@ component CategoryTab inherits Rectangle {
     accessible-action-default => { root.picked(); }
 
     label-measure := Text { visible: false; accessible-role: none; text: root.label; font-size: root.label-font; font-weight: 700; }
-    count-measure := Text { visible: false; accessible-role: none; text: root.count; font-size: root.track ? 11px : 12px; font-weight: 700; }
+    count-measure := Text { visible: false; accessible-role: none; text: root.compact ? "99+" : root.count; font-size: root.track ? 11px : 12px; font-weight: 700; }
     hover := FeedbackProgress {
         active: touch.feedback-active;
         motion: Anim.enabled && Anim.hover;
@@ -92,9 +100,11 @@ component CategoryTab inherits Rectangle {
         background: root.track ? transparent : Theme.current.selection_fill.mix(Theme.current.control, root.lit);
         border-width: !root.track && Theme.true_black ? 1px : 0px;
         border-color: Theme.current.border_soft;
+        opacity: (root.compact ? root.open : 1.0) * (root.stale ? 0.45 : 1.0);
+        animate opacity { duration: Anim.transition_fade; easing: ease-out; }
         Text {
             width: 100%; height: 100%;
-            text: root.count;
+            text: root.shown;
             color: root.track ? Theme.current.text_muted : Theme.current.accent_soft.mix(root.resting, root.lit);
             font-size: root.track ? 11px : 12px;
             font-weight: 700;
@@ -143,7 +153,14 @@ export component CategoryRow inherits Rectangle {
     // as -1, and `counts` then starts with its count.
     in property <string> lead;
     in property <[string]> labels;
+    // A negative count is not known yet and shows nothing.
     in property <[int]> counts;
+    // For counts that change while the row is in use, as in a search: every
+    // badge has the same size, over 99 reads "99+", and no name moves when a
+    // number changes. The badges open once, when `counts` stops being empty.
+    in property <bool> compact-counts;
+    // Counts of an earlier question, dimmed until the new ones are in.
+    in property <[bool]> stale;
     // Categories whose source is still searching, in the order of `counts`.
     in property <[bool]> busy;
     in property <int> selected;
@@ -167,8 +184,13 @@ export component CategoryRow inherits Rectangle {
     private property <int> first: root.lead != "" ? -1 : 0;
     pure function label-of(i: int) -> string { return i < 0 ? root.lead : root.labels[i]; }
     pure function count-of(i: int) -> string {
-        return i - root.first < root.counts.length ? "" + root.counts[i - root.first] : "";
+        return i - root.first < root.counts.length && root.counts[i - root.first] >= 0 ? "" + root.counts[i - root.first] : "";
     }
+    pure function stale-of(i: int) -> bool {
+        return i - root.first < root.stale.length && root.stale[i - root.first];
+    }
+    private property <float> counts-open: root.counts.length > 0 ? 1 : 0;
+    animate counts-open { duration: root.compact-counts ? Anim.transition_fade : 0ms; easing: ease-out; }
     pure function busy-of(i: int) -> bool {
         return i - root.first < root.busy.length && root.busy[i - root.first];
     }
@@ -213,7 +235,7 @@ export component CategoryRow inherits Rectangle {
         root.sel-index = i;
         root.sel-left = left;
         root.sel-width = w;
-        rail-glide.start();
+        if chosen { root.centre(); } else { root.settle(); }
     }
     function aim(i: int, left: length, w: length) {
         root.aim-left = left;
@@ -233,8 +255,29 @@ export component CategoryRow inherits Rectangle {
     animate edge-left { duration: !root.animated ? 0ms : root.track ? 220ms : root.rightward ? 240ms : 160ms; easing: ease-out; }
     animate edge-right { duration: !root.animated ? 0ms : root.track ? 220ms : root.rightward ? 160ms : 240ms; easing: ease-out; }
 
-    // Scrolls the row to keep the highlight centred.
-    changed live => { if root.live { rail-glide.start(); } }
+    // A pick, a swipe or a new row width scrolls the highlight to the middle.
+    // Names that only changed size must not: the row then moves just enough to
+    // keep the selected name in view, and not at all once scrolled by hand.
+    private property <bool> centred: false;
+    private property <bool> keeping: false;
+    private property <bool> handled: false;
+    function centre() {
+        root.keeping = false;
+        root.handled = false;
+        rail-glide.start();
+    }
+    function settle() {
+        if root.centred && !rail-glide.running { root.keeping = true; }
+        rail-glide.start();
+    }
+    pure function kept(at: length) -> length {
+        // The fades at the ends cover 40px.
+        return root.handled ? at
+            : root.from-left + at < 40px ? 40px - root.from-left
+            : root.from-left + root.from-width + at > rail.width - 40px ? rail.width - 40px - root.from-left - root.from-width
+            : at;
+    }
+    changed live => { if root.live { root.centre(); } }
     rail-glide := Timer {
         interval: 16ms;
         running: false;
@@ -242,10 +285,11 @@ export component CategoryRow inherits Rectangle {
             let from = root.from-left + root.from-width / 2;
             let to = root.aim-left + root.aim-width / 2;
             let centre = root.between ? from + (to - from) * root.progress : from;
-            let goal = Math.max(Math.min(0px, rail.width - rail.content-width), Math.min(0px, rail.width / 2 - centre));
+            let goal = Math.max(Math.min(0px, rail.width - rail.content-width), Math.min(0px, root.keeping ? root.kept(rail.content-x) : rail.width / 2 - centre));
             let left = goal - rail.content-x;
             if Math.abs(left) < 0.5px || !Anim.enabled {
                 rail.content-x = goal;
+                if root.from-width > 0px && rail.width > 0px { root.centred = true; }
                 if !root.live { self.stop(); }
             } else {
                 rail.content-x += left * 0.35;
@@ -280,8 +324,9 @@ export component CategoryRow inherits Rectangle {
                 // One axis only: native overshoot must not lift the names.
                 content-y: 0px;
                 changed content-y => { if self.content-y != 0px { self.content-y = 0px; } }
-                changed width => { rail-glide.start(); }
-                changed content-width => { rail-glide.start(); }
+                flicked => { root.handled = true; }
+                changed width => { root.centre(); }
+                changed content-width => { root.settle(); }
                 row := HorizontalLayout {
                     height: rail.height;
                     alignment: start;
@@ -297,6 +342,9 @@ export component CategoryRow inherits Rectangle {
                         track: root.track;
                         label: root.label-of(self.index);
                         count: root.count-of(self.index);
+                        compact: root.compact-counts;
+                        open: root.counts-open;
+                        stale: root.stale-of(self.index);
                         busy: root.busy-of(self.index);
                         selected: root.selected == self.index;
                         lit: root.lit-of(self.index, settled.value);
@@ -342,8 +390,8 @@ export component CategoryRow inherits Rectangle {
                             for n in root.labels.length - root.first: name := HorizontalLayout {
                                 property <string> count: root.count-of(n + root.first);
                                 property <bool> busy: root.busy-of(n + root.first);
+                                property <string> shown: root.compact-counts && name.count.to-float() > 99 ? "99+" : name.count;
                                 alignment: center;
-                                spacing: 6px;
                                 min-width: 56px;
                                 padding-left: 13px; padding-right: 13px;
                                 Text {
@@ -357,15 +405,27 @@ export component CategoryRow inherits Rectangle {
                                         ink: Theme.current.on_accent;
                                     }
                                 }
-                                if name.count != "": Text {
-                                    text: name.count;
-                                    color: Theme.current.on_accent;
-                                    font-size: 11px; font-weight: 700;
-                                    vertical-alignment: center;
-                                    accessible-role: none;
-                                    if name.busy: BusyMark {
-                                        x: parent.width + 3px; y: (parent.height - self.height) / 2;
-                                        ink: Theme.current.on_accent;
+                                if name.count != "" || root.compact-counts: Rectangle {
+                                    width: root.compact-counts ? root.counts-open * (6px + badge.width) : 6px + badge.width;
+                                    size := Text {
+                                        visible: false; accessible-role: none;
+                                        text: root.compact-counts ? "99+" : name.count;
+                                        font-size: 11px; font-weight: 700;
+                                    }
+                                    badge := Text {
+                                        x: 6px; width: size.preferred-width; height: 100%;
+                                        text: name.shown;
+                                        color: Theme.current.on_accent;
+                                        opacity: (root.compact-counts ? root.counts-open : 1.0) * (root.stale-of(n + root.first) ? 0.45 : 1.0);
+                                        animate opacity { duration: Anim.transition_fade; easing: ease-out; }
+                                        font-size: 11px; font-weight: 700;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        accessible-role: none;
+                                        if name.busy: BusyMark {
+                                            x: parent.width + 3px; y: (parent.height - self.height) / 2;
+                                            ink: Theme.current.on_accent;
+                                        }
                                     }
                                 }
                             }

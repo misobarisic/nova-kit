@@ -36,6 +36,7 @@ export component ComponentsSmoke inherits Window {
         CategoryRow { lead: "All"; labels: ["Reading", "Done"]; counts: [3, 2, 1]; selected: -1; }
         CategoryRow { track: true; labels: ["Reading", "Done"]; keyboard-focusable: true; }
         CategoryRow { labels: ["Reading", "Done"]; busy: [true, false]; }
+        CategoryRow { labels: ["Reading", "Done"]; compact-counts: true; counts: [120, -1]; stale: [true, false]; }
         BarChart {
             label: "Time by day"; axis-top: "4 h"; axis-half: "2 h"; selected: 0;
             bars: [{ label: "Saturday", tick: "Sat", fraction: 0.6, value: "2 h", detail: "Title" }];
